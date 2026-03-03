@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="AvaloniaProject">
+    <option name="projectPerEditor">
+      <map>
+        <entry key="LogicAnalyzer/App.axaml" value="LogicAnalyzer/LogicAnalyzer.csproj" />
+        <entry key="LogicAnalyzer/Controls/ChannelSampleMaker.axaml" value="LogicAnalyzer/LogicAnalyzer.csproj" />
+        <entry key="LogicAnalyzer/Controls/ChannelViewer.axaml" value="LogicAnalyzer/LogicAnalyzer.csproj" />
+        <entry key="LogicAnalyzer/Controls/SampleMarker.axaml" value="LogicAnalyzer/LogicAnalyzer.csproj" />
+        <entry key="LogicAnalyzer/Dialogs/AboutDialog.axaml" value="LogicAnalyzer/LogicAnalyzer.csproj" />
+        <entry key="LogicAnalyzer/Dialogs/AnalyzerInfoDialog.axaml" value="LogicAnalyzer/LogicAnalyzer.csproj" />
+        <entry key="LogicAnalyzer/Dialogs/CaptureDialog.axaml" value="LogicAnalyzer/LogicAnalyzer.csproj" />
+        <entry key="LogicAnalyzer/Dialogs/ColorPickerDialog.axaml" value="LogicAnalyzer/LogicAnalyzer.csproj" />
+        <entry key="LogicAnalyzer/Dialogs/CreateSamplesDialog.axaml" value="LogicAnalyzer/LogicAnalyzer.csproj" />
+        <entry key="LogicAnalyzer/Dialogs/MeasureDialog.axaml" value="LogicAnalyzer/LogicAnalyzer.csproj" />
+        <entry key="LogicAnalyzer/Dialogs/MultiComposeDialog.axaml" value="LogicAnalyzer/LogicAnalyzer.csproj" />
+        <entry key="LogicAnalyzer/Dialogs/MultiConnectDialog.axaml" value="LogicAnalyzer/LogicAnalyzer.csproj" />
+        <entry key="LogicAnalyzer/Dialogs/NetworkDialog.axaml" value="LogicAnalyzer/LogicAnalyzer.csproj" />
+        <entry key="LogicAnalyzer/Dialogs/NetworkSettingsDialog.axaml" value="LogicAnalyzer/LogicAnalyzer.csproj" />
+        <entry key="LogicAnalyzer/Dialogs/SelectedRegionDialog.axaml" value="LogicAnalyzer/LogicAnalyzer.csproj" />
+        <entry key="LogicAnalyzer/Dialogs/ShiftChannelsDialog.axaml" value="LogicAnalyzer/LogicAnalyzer.csproj" />
+        <entry key="LogicAnalyzer/Dialogs/SignalComposerDialog.axaml" value="LogicAnalyzer/LogicAnalyzer.csproj" />
+        <entry key="LogicAnalyzer/Dialogs/SplashScreen.axaml" value="LogicAnalyzer/LogicAnalyzer.csproj" />
+        <entry key="LogicAnalyzer/Dialogs/VoltageSetupDialog.axaml" value="LogicAnalyzer/LogicAnalyzer.csproj" />
+        <entry key="LogicAnalyzer/MainWindow.axaml" value="LogicAnalyzer/LogicAnalyzer.csproj" />
+        <entry key="LogicAnalyzer/Styles/ButtonStyles.axaml" value="LogicAnalyzer/LogicAnalyzer.csproj" />
+        <entry key="LogicAnalyzer/Styles/ToolWindow.axaml" value="LogicAnalyzer/LogicAnalyzer.csproj" />
+      </map>
+    </option>
+  </component>
+</project>

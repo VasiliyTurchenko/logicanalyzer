@@ -58,9 +58,9 @@ static exception_handler_t oldSysTickHandler;
 //Pin mapping, used to map the channels to the PIO program
 //COMPLEX_TRIGGER_IN_PIN is added at the end of the array to support the chained mode
 #if defined (BUILD_PICO)
-    const uint8_t pinMap[] = {2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,26,27,28,COMPLEX_TRIGGER_IN_PIN};  
+    const uint8_t pinMap[] = {2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,26,27,28,COMPLEX_TRIGGER_IN_PIN};
 #elif defined (BUILD_PICO_2)
-    const uint8_t pinMap[] = {2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,26,27,28,COMPLEX_TRIGGER_IN_PIN};  
+    const uint8_t pinMap[] = {2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,26,27,28,COMPLEX_TRIGGER_IN_PIN};
 #elif defined (BUILD_PICO_W)
     const uint8_t pinMap[] = {2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,26,27,28,COMPLEX_TRIGGER_IN_PIN};
 #elif defined (BUILD_PICO_W_WIFI)
@@ -87,15 +87,15 @@ static uint8_t captureBuffer[CAPTURE_BUFFER_SIZE] __attribute__((aligned(4)));
 
 uint16_t COMPLEX_TRIGGER_program_instructions[] = {
             //     .wrap_target
-    0x80a0, //  0: pull   block                      
-    0x6020, //  1: out    x, 32                      
-    0xe000, //  2: set    pins, 0                    
-    0xc007, //  3: irq    nowait 7                   
-    0xa0e0, //  4: mov    osr, pins                  
-    0x6044, //  5: out    y, 4                       
-    0x00a4, //  6: jmp    x != y, 4                  
-    0xe001, //  7: set    pins, 1                    
-    0x0008, //  8: jmp    8                          
+    0x80a0, //  0: pull   block
+    0x6020, //  1: out    x, 32
+    0xe000, //  2: set    pins, 0
+    0xc007, //  3: irq    nowait 7
+    0xa0e0, //  4: mov    osr, pins
+    0x6044, //  5: out    y, 4
+    0x00a4, //  6: jmp    x != y, 4
+    0xe001, //  7: set    pins, 1
+    0x0008, //  8: jmp    8
             //     .wrap
 };
 
@@ -201,9 +201,9 @@ uint32_t find_capture_tail()
     }
 
     //No channel busy?? WTF???
-    if(transferPos == 0xFFFFFFFF) 
+    if(transferPos == 0xFFFFFFFF)
         return 0xFFFFFFFF;
-    
+
     //Ok, now we need to know at which transfer the DMA is. The value equals to (MAX_TRANSFERS - TRANSFERS_LEFT) - 1 (DMA channel decrements transfer_count when it starts :/).
     uint32_t transfer = (transferCount - transferPos) - 1; //TODO: CHECK
 
@@ -216,7 +216,7 @@ void disable_gpios()
 {
     #ifdef SUPPORTS_COMPLEX_TRIGGER
     gpio_deinit(COMPLEX_TRIGGER_OUT_PIN);
-    gpio_deinit(COMPLEX_TRIGGER_IN_PIN); 
+    gpio_deinit(COMPLEX_TRIGGER_IN_PIN);
     #endif
 
     for(uint8_t i = 0; i < lastCapturePinCount; i++)
@@ -273,7 +273,7 @@ void abort_DMAs()
 #ifdef SUPPORTS_COMPLEX_TRIGGER
 
 //Triggered when a fast capture ends
-void fast_capture_completed() 
+void fast_capture_completed()
 {
     //Disable the GPIO's
     disable_gpios();
@@ -289,14 +289,14 @@ void fast_capture_completed()
     //Stop PIO capture program and clear
     pio_sm_set_enabled(capturePIO, sm_Capture, false);
     pio_sm_unclaim(capturePIO, sm_Capture);
-    
+
     pio_remove_program(capturePIO, &FAST_CAPTURE_program, captureOffset);
 
     //Stop PIO trigger program and clear
     pio_sm_set_enabled(triggerPIO, sm_Trigger, false);
     pio_sm_set_pins(triggerPIO, sm_Trigger, 0);
     pio_sm_unclaim(triggerPIO, sm_Trigger);
-    
+
     pio_remove_program(triggerPIO, &FAST_TRIGGER_program, triggerOffset);
 
     //Mark the capture as finished
@@ -311,7 +311,7 @@ void check_fast_interrupt()
 }
 
 //Triggered when a complex capture ends
-void complex_capture_completed() 
+void complex_capture_completed()
 {
     //Disable the GPIO's
     disable_gpios();
@@ -329,16 +329,16 @@ void complex_capture_completed()
     //Stop PIO capture program and clear
     pio_sm_set_enabled(capturePIO, sm_Capture, false);
     pio_sm_unclaim(capturePIO, sm_Capture);
-    
+
     pio_remove_program(capturePIO, &COMPLEX_CAPTURE_program, captureOffset);
 
     //Stop PIO trigger program and clear
     pio_sm_set_enabled(capturePIO, sm_Trigger, false);
     pio_sm_set_pins(capturePIO, sm_Trigger, 0);
     pio_sm_unclaim(capturePIO, sm_Trigger);
-    
+
     pio_remove_program(capturePIO, &COMPLEX_TRIGGER_program, triggerOffset);
-    
+
     //Mark the capture as finished
     captureFinished = true;
 }
@@ -371,7 +371,7 @@ void blast_capture_completed()
     //Stop PIO program and clear
     pio_sm_set_enabled(capturePIO, sm_Capture, false);
     pio_sm_unclaim(capturePIO, sm_Capture);
-    
+
     pio_remove_program(capturePIO, &BLAST_CAPTURE_program, captureOffset);
 
     //Mark the capture as finished
@@ -380,7 +380,7 @@ void blast_capture_completed()
 
 
 //Triggered when a simple capture ends
-void simple_capture_completed() 
+void simple_capture_completed()
 {
     //Disable the GPIO's
     disable_gpios();
@@ -414,7 +414,7 @@ void simple_capture_completed()
     //Stop PIO program and clear
     pio_sm_set_enabled(capturePIO, sm_Capture, false);
     pio_sm_unclaim(capturePIO, sm_Capture);
-    
+
     if(lastTriggerInverted)
         pio_remove_program(capturePIO, &POSITIVE_CAPTURE_program, captureOffset);
     else
@@ -465,7 +465,7 @@ void configureBlastDMA(CHANNEL_MODE channelMode, uint32_t length)
     bus_ctrl_hw->priority = BUSCTRL_BUS_PRIORITY_DMA_W_BITS | BUSCTRL_BUS_PRIORITY_DMA_R_BITS;
 
     dma_channel_configure(dmaPingPong0, &dmaConfig, captureBuffer, &capturePIO->rxf[sm_Capture], length, true); //Configure the channel and trigger it
-   
+
 }
 
 //Configure the two DMA channels
@@ -565,7 +565,7 @@ void StopCapture()
 
 bool StartCaptureFast(uint32_t freq, uint32_t preLength, uint32_t postLength, const uint8_t* capturePins, uint8_t capturePinCount, uint8_t triggerPinBase, uint8_t triggerPinCount, uint16_t triggerValue, CHANNEL_MODE captureMode)
 {
-    
+
     //ABOUT THE FAST TRIGGER
     //
     //The fast trigger is an evolution of the complex trigger.
@@ -649,7 +649,7 @@ bool StartCaptureFast(uint32_t freq, uint32_t preLength, uint32_t postLength, co
         pio_gpio_init(capturePIO, pinMap[i]);
 
     //Configure capture SM
-    sm_Capture = pio_claim_unused_sm(capturePIO, true); 
+    sm_Capture = pio_claim_unused_sm(capturePIO, true);
     pio_sm_clear_fifos(capturePIO, sm_Capture);
     pio_sm_restart(capturePIO, sm_Capture);
     captureOffset = pio_add_program(capturePIO, &FAST_CAPTURE_program);
@@ -701,7 +701,7 @@ bool StartCaptureFast(uint32_t freq, uint32_t preLength, uint32_t postLength, co
     sm_config_set_set_pins(&smConfig, COMPLEX_TRIGGER_OUT_PIN, 1); //Trigger output is a set pin
     sm_config_set_sideset_pins(&smConfig, COMPLEX_TRIGGER_OUT_PIN); //Trigger output is a side pin
     sm_config_set_clkdiv(&smConfig, 1); //Trigger always runs at max speed
-    
+
     //Configure DMA's
     configureCaptureDMAs(captureMode);
 
@@ -713,7 +713,7 @@ bool StartCaptureFast(uint32_t freq, uint32_t preLength, uint32_t postLength, co
 
     //Initialize trigger state machine
     pio_sm_init(triggerPIO, sm_Trigger, triggerOffset, &smConfig);
-    
+
     //Enable trigger state machine
     pio_sm_set_enabled(triggerPIO, sm_Trigger, true);
 
@@ -728,7 +728,7 @@ bool StartCaptureFast(uint32_t freq, uint32_t preLength, uint32_t postLength, co
 
 bool StartCaptureComplex(uint32_t freq, uint32_t preLength, uint32_t postLength, const uint8_t* capturePins, uint8_t capturePinCount, uint8_t triggerPinBase, uint8_t triggerPinCount, uint16_t triggerValue, CHANNEL_MODE captureMode)
 {
-    
+
     //ABOUT THE COMPLEX TRIGGER
     //
     //The complex trigger is a hack to achieve the maximum speed in the capture program.
@@ -869,10 +869,10 @@ bool StartCaptureComplex(uint32_t freq, uint32_t preLength, uint32_t postLength,
     sm_config_set_set_pins(&smConfig, COMPLEX_TRIGGER_OUT_PIN, 1); //Trigger output is a set pin
     sm_config_set_clkdiv(&smConfig, 1); //Trigger always runs at max speed
     sm_config_set_in_shift(&smConfig, false, false, 0); //Trigger shifts left to right
-    
+
     //Initialize trigger state machine
     pio_sm_init(capturePIO, sm_Trigger, triggerOffset, &smConfig); //Init trigger
-    
+
     //Configure DMA's
     configureCaptureDMAs(captureMode);
 
@@ -967,7 +967,7 @@ bool StartCaptureBlast(uint32_t freq, uint32_t length, const uint8_t* capturePin
 
     //Calculate clock divider based on frequency, in blast mode it is a 1:1 clock
     float clockDiv = (float)clock_get_hz(clk_sys) / (float)(freq);
-    
+
     //Store the PIO unit and clear program memory
     capturePIO = pio0;
     pio_clear_instruction_memory(capturePIO);
@@ -986,7 +986,7 @@ bool StartCaptureBlast(uint32_t freq, uint32_t length, const uint8_t* capturePin
 
     for(uint8_t i = 0; i < 24; i++)
         pio_gpio_init(capturePIO, pinMap[i]);
-    
+
     //Configure trigger pin
     pio_sm_set_consecutive_pindirs(capturePIO, sm_Capture, triggerPin, 1, false);
     pio_gpio_init(capturePIO, triggerPin);
@@ -1020,7 +1020,7 @@ bool StartCaptureBlast(uint32_t freq, uint32_t length, const uint8_t* capturePin
 
     //Enable state machine
     pio_sm_set_enabled(capturePIO, sm_Capture, true);
-    
+
 
     //Finally clear capture status, process flags and capture type
     captureFinished = false;
@@ -1065,7 +1065,7 @@ bool StartCaptureSimple(uint32_t freq, uint32_t preLength, uint32_t postLength, 
         return false;
 
     //Clear capture buffer (to avoid sending bad data if the trigger happens before the presamples are filled)
-    memset(captureBuffer, 0, sizeof(captureBuffer));
+    explicit_bzero(captureBuffer, sizeof(captureBuffer));
 
     //Store info about the capture
     lastPreSize = preLength;
@@ -1086,7 +1086,7 @@ bool StartCaptureSimple(uint32_t freq, uint32_t preLength, uint32_t postLength, 
 
     //Calculate clock divider based on frequency, it generates a clock 2x faster than the capture freequency
     float clockDiv = (float)clock_get_hz(clk_sys) / (float)(freq * 2);
-    
+
     //Store the PIO unit and clear program memory
     capturePIO = pio0;
     pio_clear_instruction_memory(capturePIO);
@@ -1110,7 +1110,7 @@ bool StartCaptureSimple(uint32_t freq, uint32_t preLength, uint32_t postLength, 
             captureOffset = pio_add_program(capturePIO, &POSITIVE_CAPTURE_MEASUREBURSTS_program);
         else
             captureOffset = pio_add_program(capturePIO, &POSITIVE_CAPTURE_program);
-        
+
     }
 
     //Configure capture pins
@@ -1162,7 +1162,7 @@ bool StartCaptureSimple(uint32_t freq, uint32_t preLength, uint32_t postLength, 
         //irq_set_enabled(PIO0_IRQ_1, true);
 
         //syscfg_hw->proc0_nmi_mask = 1 << PIO0_IRQ_1;
-        
+
 #if defined(BUILD_PICO_2)
         EPPB->NMI_MASK0 = 1 << PIO0_IRQ_1;
 #else
@@ -1181,7 +1181,7 @@ bool StartCaptureSimple(uint32_t freq, uint32_t preLength, uint32_t postLength, 
         systick_hw->csr = 0x7;
 
     }
-    
+
     //Reset timestamp index
     timestampIndex = 0;
 
@@ -1197,7 +1197,7 @@ bool StartCaptureSimple(uint32_t freq, uint32_t preLength, uint32_t postLength, 
     //Write loop count and capture length to post program to start the capture process
     pio_sm_put_blocking(capturePIO, sm_Capture, loopCount);
     pio_sm_put_blocking(capturePIO, sm_Capture, postLength - 1);
-    
+
 
     //Finally clear capture status, process flags and capture type
     captureFinished = false;
@@ -1208,11 +1208,16 @@ bool StartCaptureSimple(uint32_t freq, uint32_t preLength, uint32_t postLength, 
     return true;
 }
 
-bool IsCapturing()
+bool capturingOngoing()
 {
-    //If you need an explanation of this, you're a fool. :P
     return !captureFinished;
 }
+
+bool capturingIsFinished()
+{
+    return captureFinished;
+}
+
 
 uint8_t* GetBuffer(uint32_t* bufferSize, uint32_t* firstSample, CHANNEL_MODE* captureMode)
 {
@@ -1264,7 +1269,7 @@ uint8_t* GetBuffer(uint32_t* bufferSize, uint32_t* firstSample, CHANNEL_MODE* ca
                     {
                         oldValue = buffer[currentPos]; //Store current value
                         newValue = 0; //New value
-                        
+
                         //If the capture was in blast mode and the trigger edge was positive, invert the value
                         if(lastCaptureType == CAPTURE_TYPE_BLAST && !lastTriggerInverted)
                             oldValue ^= blastMask;
@@ -1301,7 +1306,7 @@ uint8_t* GetBuffer(uint32_t* bufferSize, uint32_t* firstSample, CHANNEL_MODE* ca
                     {
                         oldValue = buffer[currentPos]; //Store current value
                         newValue = 0; //New value
-                        
+
                         //If the capture was in blast mode and the trigger edge was positive, invert the value
                         if(lastCaptureType == CAPTURE_TYPE_BLAST && !lastTriggerInverted)
                             oldValue ^= blastMask;

@@ -31,6 +31,8 @@ namespace SharedDriver
 
         public override bool IsCapturing { get { return false; } }
 
+        public override uint[] Voltages { get; set; }
+
         public override event EventHandler<CaptureEventArgs>? CaptureCompleted;
 
         int deviceCount;
@@ -58,6 +60,22 @@ namespace SharedDriver
         {
             return false;
         }
+
+        public override CaptureError SetVoltages(List<uint> voltages)
+        {
+            if (voltages.Count != 4)
+            {
+                return CaptureError.BadParams;
+            }
+            Voltages = voltages.ToArray();
+            return CaptureError.None;
+        }
+
+        public override CaptureError SetVoltages()
+        {
+            return CaptureError.None;
+        }
+
         public override CaptureMode GetCaptureMode(int[] Channels)
         {
             var split = SplitChannelsPerDevice(Channels);

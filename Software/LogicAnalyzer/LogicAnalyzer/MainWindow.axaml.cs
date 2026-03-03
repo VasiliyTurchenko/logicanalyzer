@@ -31,1597 +31,1598 @@ using System.Threading;
 using System.Threading.Tasks;
 using static System.Net.Mime.MediaTypeNames;
 
-namespace LogicAnalyzer
+namespace LogicAnalyzer;
+
+public partial class MainWindow : PersistableWindowBase
 {
-    public partial class MainWindow : PersistableWindowBase
+    private AnalyzerDriverBase? driver;
+    private CaptureSession?     session;
+
+    private       SigrokProvider? decoderProvider;
+    public static MainWindow?     Instance { get; private set; }
+
+    private IEnumerable<byte[]>? copiedSamples;
+
+    private MenuItem? mnuRepeatAnalysis;
+
+    private AnalysisSettings? analysisSettings;
+
+    //bool preserveSamples = false;
+    private Timer tmrPower;
+    private Timer tmrHideSamples;
+
+    private List<ISampleDisplay> sampleDisplays = new();
+    private List<IRegionDisplay> regionDisplays = new();
+    private List<IMarkerDisplay> markerDisplays = new();
+
+    private List<KnownDevice> knownDevices       = new();
+    private KnownDevice?      currentKnownDevice = null;
+
+    public enum VoltSetAction
     {
-        AnalyzerDriverBase? driver;
-        CaptureSession session;
+        ActionNone        = 1,
+        ActionUpdNow      = 2,
+        ActionWithCapture = 3
+    }
 
-        SigrokProvider? decoderProvider;
-        public static MainWindow? Instance { get; private set; }
+    public MainWindow()
+    {
+        Instance = this;
+        InitializeComponent();
+        btnRefresh.Click   += btnRefresh_Click;
+        btnOpenClose.Click += btnOpenClose_Click;
+        btnRepeat.Click    += btnRepeat_Click;
+        btnCapture.Click   += btnCapture_Click;
+        btnAbort.Click     += btnAbort_Click;
 
-        IEnumerable<byte[]>? copiedSamples;
+        sampleMarker.RegionCreated      += sampleMarker_RegionCreated;
+        sampleMarker.RegionDeleted      += sampleMarker_RegionDeleted;
+        sampleMarker.UserMarkerSelected += SampleMarker_UserMarkerSelected;
 
-        MenuItem? mnuRepeatAnalysis;
+        sampleMarker.MeasureSamples  += SampleMarker_MeasureSamples;
+        sampleMarker.ShiftSamples    += SampleMarker_ShiftSamples;
+        sampleMarker.SamplesCutted   += SampleMarker_SamplesCutted;
+        sampleMarker.SamplesCopied   += SampleMarker_SamplesCopied;
+        sampleMarker.SamplesPasted   += SampleMarker_SamplesPasted;
+        sampleMarker.SamplesInserted += SampleMarker_SamplesInserted;
+        sampleMarker.SamplesDeleted  += SampleMarker_SamplesDeleted;
 
-        AnalysisSettings? analysisSettings;
+        samplePreviewer.PinnedChanged += SamplePreviewer_PinnedChanged;
 
-        //bool preserveSamples = false;
-        Timer tmrPower;
-        Timer tmrHideSamples;
+        sampleViewer.PointerWheelChanged    += SampleViewer_PointerWheelChanged;
+        tkInScreen.PointerWheelChanged      += TkInScreen_PointerWheelChanged;
+        scrSamplePos.PointerWheelChanged    += ScrSamplePos_PointerWheelChanged;
+        samplePreviewer.PointerWheelChanged += ScrSamplePos_PointerWheelChanged;
 
-        List<ISampleDisplay> sampleDisplays = new List<ISampleDisplay>();
-        List<IRegionDisplay> regionDisplays = new List<IRegionDisplay>();
-        List<IMarkerDisplay> markerDisplays = new List<IMarkerDisplay>();
+        lblInfo.PointerPressed       += LblInfo_PointerPressed;
+        lblBootloader.PointerPressed += LblBootloader_PointerPressed;
+        lblForget.PointerPressed     += LblForget_PointerPressed;
 
-        List<KnownDevice> knownDevices = new List<KnownDevice>();
-        KnownDevice? currentKnownDevice = null;
+        channelViewer.ChannelClick             += ChannelViewer_ChannelClick;
+        channelViewer.ChannelVisibilityChanged += ChannelViewer_ChannelVisibilityChanged;
+        tkInScreen.PropertyChanged             += tkInScreen_ValueChanged;
+        scrSamplePos.Scroll                    += scrSamplePos_ValueChanged;
+        scrSamplePos.PointerEntered            += ScrSamplePos_PointerEnter;
+        scrSamplePos.PointerExited             += ScrSamplePos_PointerLeave;
+        mnuNew.Click                           += MnuNew_Click;
+        mnuOpen.Click                          += mnuOpen_Click;
+        mnuSave.Click                          += mnuSave_Click;
+        mnuExit.Click                          += MnuExit_Click;
+        mnuExport.Click                        += MnuExport_Click;
+        mnuNetSettings.Click                   += MnuNetSettings_Click;
+        mnuVoltSettings.Click                  += mnuVoltSettings_Click;
+        mnuDocs.Click                          += MnuDocs_Click;
+        mnuAbout.Click                         += MnuAbout_Click;
+        AddHandler(KeyDownEvent, MainWindow_KeyDown, handledEventsToo: true);
 
-        public MainWindow()
-        {
-            Instance = this;
-            InitializeComponent();
-            btnRefresh.Click += btnRefresh_Click;
-            btnOpenClose.Click += btnOpenClose_Click;
-            btnRepeat.Click += btnRepeat_Click;
-            btnCapture.Click += btnCapture_Click;
-            btnAbort.Click += btnAbort_Click;
+        tmrPower = new Timer((o) => { Dispatcher.UIThread.InvokeAsync(() => { GetPowerStatus(); }); });
 
-            sampleMarker.RegionCreated += sampleMarker_RegionCreated;
-            sampleMarker.RegionDeleted += sampleMarker_RegionDeleted;
-            sampleMarker.UserMarkerSelected += SampleMarker_UserMarkerSelected;
-
-            sampleMarker.MeasureSamples += SampleMarker_MeasureSamples;
-            sampleMarker.ShiftSamples += SampleMarker_ShiftSamples;
-            sampleMarker.SamplesCutted += SampleMarker_SamplesCutted;
-            sampleMarker.SamplesCopied += SampleMarker_SamplesCopied;
-            sampleMarker.SamplesPasted += SampleMarker_SamplesPasted;
-            sampleMarker.SamplesInserted += SampleMarker_SamplesInserted;
-            sampleMarker.SamplesDeleted += SampleMarker_SamplesDeleted;
-
-            samplePreviewer.PinnedChanged += SamplePreviewer_PinnedChanged;
-
-            sampleViewer.PointerWheelChanged += SampleViewer_PointerWheelChanged;
-            tkInScreen.PointerWheelChanged += TkInScreen_PointerWheelChanged;
-            scrSamplePos.PointerWheelChanged += ScrSamplePos_PointerWheelChanged;
-            samplePreviewer.PointerWheelChanged += ScrSamplePos_PointerWheelChanged;
-
-            lblInfo.PointerPressed += LblInfo_PointerPressed;
-            lblBootloader.PointerPressed += LblBootloader_PointerPressed;
-            lblForget.PointerPressed += LblForget_PointerPressed;
-
-            channelViewer.ChannelClick += ChannelViewer_ChannelClick;
-            channelViewer.ChannelVisibilityChanged += ChannelViewer_ChannelVisibilityChanged;
-            tkInScreen.PropertyChanged += tkInScreen_ValueChanged;
-            scrSamplePos.Scroll += scrSamplePos_ValueChanged;
-            scrSamplePos.PointerEntered += ScrSamplePos_PointerEnter;
-            scrSamplePos.PointerExited += ScrSamplePos_PointerLeave;
-            mnuNew.Click += MnuNew_Click;
-            mnuOpen.Click += mnuOpen_Click;
-            mnuSave.Click += mnuSave_Click;
-            mnuExit.Click += MnuExit_Click;
-            mnuExport.Click += MnuExport_Click;
-            mnuNetSettings.Click += MnuNetSettings_Click;
-            mnuDocs.Click += MnuDocs_Click;
-            mnuAbout.Click += MnuAbout_Click;
-            AddHandler(InputElement.KeyDownEvent, MainWindow_KeyDown, handledEventsToo: true);
-
-            tmrPower = new Timer((o) =>
-            {
-                Dispatcher.UIThread.InvokeAsync(() =>
-                {
-                    GetPowerStatus();
-                });
+        tmrHideSamples = new Timer((o) => {
+            Dispatcher.UIThread.InvokeAsync(() => {
+                if (!samplePreviewer.Pinned)
+                    samplePreviewer.IsVisible = false;
             });
+        });
 
-            tmrHideSamples = new Timer((o) =>
-            {
-                Dispatcher.UIThread.InvokeAsync(() =>
-                {
-                    if(!samplePreviewer.Pinned)
-                        samplePreviewer.IsVisible = false;
-                });
-            });
+        Closed += (o, e) => { decoderProvider?.Dispose(); };
 
-            this.Closed += (o, e) => 
-            {
-                if(decoderProvider != null)
-                    decoderProvider.Dispose();
-            };
+        sampleDisplays.Add(sampleViewer);
+        sampleDisplays.Add(samplePreviewer);
+        sampleDisplays.Add(annotationsViewer);
+        sampleDisplays.Add(sampleMarker);
 
-            sampleDisplays.Add(sampleViewer);
-            sampleDisplays.Add(samplePreviewer);
-            sampleDisplays.Add(annotationsViewer);
-            sampleDisplays.Add(sampleMarker);
+        markerDisplays.Add(sampleViewer);
+        markerDisplays.Add(annotationsViewer);
 
-            markerDisplays.Add(sampleViewer);
-            markerDisplays.Add(annotationsViewer);
+        regionDisplays.Add(sampleViewer);
+        regionDisplays.Add(sampleMarker);
+        regionDisplays.Add(annotationsViewer);
 
-            regionDisplays.Add(sampleViewer);
-            regionDisplays.Add(sampleMarker);
-            regionDisplays.Add(annotationsViewer);
+        Task.Run(() => LoadKnownDevices());
 
-             Task.Run(() => LoadKnownDevices());
-
-            RefreshPorts();
-            try
-            {
-                decoderProvider = new SigrokProvider();
-                sgManager.Initialize(decoderProvider);
-                sgManager.DecodingComplete += SgManager_DecodingComplete;
-            }
-            catch
-            {
-                _ = this.ShowError("Error loading decoders.", "Cannot load Sigrok decoders. Make sure Python is installed on your computer. If, despite being installed, you still have problems, you can specify the path to the Python library in \"python.cfg\".");
-            }
+        RefreshPorts();
+        try {
+            decoderProvider = new SigrokProvider();
+            sgManager.Initialize(decoderProvider);
+            sgManager.DecodingComplete += SgManager_DecodingComplete;
         }
+        catch {
+            _ = this.ShowError("Error loading decoders.",
+                               "Cannot load Sigrok decoders. Make sure Python is installed on your computer. If, despite being installed, you still have problems, you can specify the path to the Python library in \"python.cfg\".");
+        }
+    }
 
-        private async void LblForget_PointerPressed(object? sender, PointerPressedEventArgs e)
-        {
-            if(currentKnownDevice != null)
-            {
+    private async void LblForget_PointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (currentKnownDevice != null)
+            if (await this.ShowConfirm("Forget device", "Are you sure you want to forget this device?")) {
+                knownDevices.Remove(currentKnownDevice);
+                currentKnownDevice = null;
+                AppSettingsManager.PersistSettings("knownDevices.json", knownDevices);
+                lblForget.IsVisible = false;
 
-                if (await this.ShowConfirm("Forget device", "Are you sure you want to forget this device?"))
-                {
+                if (driver != null)
+                    btnOpenClose_Click(sender, e);
+            }
+    }
 
-                    knownDevices.Remove(currentKnownDevice);
-                    currentKnownDevice = null;
-                    AppSettingsManager.PersistSettings("knownDevices.json", knownDevices);
-                    lblForget.IsVisible = false;
+    private void LoadKnownDevices()
+    {
+        var knownDevices = AppSettingsManager.GetSettings<List<KnownDevice>>("knownDevices.json");
 
-                    if (driver != null)
-                        btnOpenClose_Click(sender, e);
+        if (knownDevices != null)
+            this.knownDevices = knownDevices;
+    }
+
+    private async void LblBootloader_PointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (driver != null && !driver.IsCapturing)
+            if (await this.ShowConfirm("Bootloader", "Are you sure you want to put the device in bootloader mode?")) {
+                if (driver.EnterBootloader()) {
+                    driver.Dispose();
+                    driver                  = null;
+                    lblConnectedDevice.Text = "< None >";
+                    ddPorts.IsEnabled       = true;
+                    btnRefresh.IsEnabled    = true;
+                    btnOpenClose.Content    = "Open device";
+                    RefreshPorts();
+                    btnCapture.IsEnabled  = false;
+                    btnRepeat.IsEnabled   = false;
+                    mnuSettings.IsEnabled = false;
+                    tmrPower.Change(Timeout.Infinite, Timeout.Infinite);
+                    await this.ShowInfo("Bootloader", "Device entered bootloader mode.");
+                }
+                else {
+                    await this.ShowError("Bootloader",
+                                         "Error entering bootloader mode. Device may need to be disconnected.");
                 }
             }
+    }
+
+    private async void LblInfo_PointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (driver != null) {
+            var dlg = new AnalyzerInfoDialog();
+            dlg.Initialize(driver);
+            await dlg.ShowDialog(this);
+
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) || RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+                e.Pointer.Capture(null);
         }
+    }
 
-        private void LoadKnownDevices()
-        {
-            var knownDevices = AppSettingsManager.GetSettings<List<KnownDevice>>("knownDevices.json");
+    private void ScrSamplePos_PointerWheelChanged(object? sender, PointerWheelEventArgs e)
+    {
+        if (e.Delta.Y > 0) {
+            var currentVal = scrSamplePos.Value;
+            var newVal     = (int)(currentVal - scrSamplePos.Maximum / 20);
 
-            if(knownDevices != null)
-                this.knownDevices = knownDevices;
+            if (newVal < 0)
+                newVal = 0;
+
+            updateSamplesInDisplay(newVal, (int)tkInScreen.Value);
         }
+        else if (e.Delta.Y < 0) {
+            var currentVal = scrSamplePos.Value;
+            var newVal     = (int)(currentVal + scrSamplePos.Maximum / 20);
 
-        private async void LblBootloader_PointerPressed(object? sender, PointerPressedEventArgs e)
-        {
-            if (driver != null && !driver.IsCapturing)
-            {
+            if (newVal > scrSamplePos.Maximum)
+                newVal = (int)scrSamplePos.Maximum;
 
-                if (await this.ShowConfirm("Bootloader", "Are you sure you want to put the device in bootloader mode?"))
-                {
+            updateSamplesInDisplay(newVal, (int)tkInScreen.Value);
+        }
+    }
 
-                    if (driver.EnterBootloader())
-                    {
-                        driver.Dispose();
-                        driver = null;
-                        lblConnectedDevice.Text = "< None >";
-                        ddPorts.IsEnabled = true;
-                        btnRefresh.IsEnabled = true;
-                        btnOpenClose.Content = "Open device";
-                        RefreshPorts();
-                        btnCapture.IsEnabled = false;
-                        btnRepeat.IsEnabled = false;
-                        mnuSettings.IsEnabled = false;
-                        tmrPower.Change(Timeout.Infinite, Timeout.Infinite);
-                        await this.ShowInfo("Bootloader", "Device entered bootloader mode.");
-                    }
-                    else
-                    {
-                        await this.ShowError("Bootloader", "Error entering bootloader mode. Device may need to be disconnected.");
-                    }
+    private void SampleViewer_PointerWheelChanged(object? sender, PointerWheelEventArgs e)
+    {
+        if (e.KeyModifiers == KeyModifiers.Shift) {
+            e.Handled = true;
+
+            if (e.Delta.Y > 0) {
+                var currentVal = tkInScreen.Value;
+                var newVal     = (int)currentVal * 2;
+
+                if (newVal > tkInScreen.Maximum)
+                    newVal = (int)tkInScreen.Maximum;
+
+
+                updateSamplesInDisplay((int)scrSamplePos.Value, newVal);
+            }
+            else if (e.Delta.Y < 0) {
+                var currentVal = tkInScreen.Value;
+                var newVal     = (int)currentVal / 2;
+
+                if (newVal < tkInScreen.Minimum)
+                    newVal = (int)tkInScreen.Minimum;
+
+                updateSamplesInDisplay((int)scrSamplePos.Value, newVal);
+            }
+        }
+        else if (e.KeyModifiers == KeyModifiers.Control) {
+            e.Handled = true;
+
+            if (e.Delta.Y > 0) {
+                var increment    = tkInScreen.Value / 4.0;
+                var currentValue = scrSamplePos.Value;
+                currentValue += (int)increment;
+
+                if (currentValue > scrSamplePos.Maximum)
+                    currentValue = (int)scrSamplePos.Maximum;
+
+                updateSamplesInDisplay((int)currentValue, (int)tkInScreen.Value);
+            }
+            else if (e.Delta.Y < 0) {
+                var increment    = tkInScreen.Value / 4.0;
+                var currentValue = scrSamplePos.Value;
+                currentValue -= (int)increment;
+
+                if (currentValue < 0)
+                    currentValue = 0;
+
+                updateSamplesInDisplay((int)currentValue, (int)tkInScreen.Value);
+            }
+        }
+    }
+
+    private void SamplePreviewer_PinnedChanged(object? sender, SamplePreviewer.PinnedEventArgs e)
+    {
+        if (e.Pinned) {
+            tmrHideSamples.Change(Timeout.Infinite, Timeout.Infinite);
+            samplePreviewer.IsVisible = true;
+            grdContent.Margin         = new Thickness(0, 0, 0, samplePreviewer.Bounds.Height);
+        }
+        else {
+            tmrHideSamples.Change(Timeout.Infinite, Timeout.Infinite);
+            samplePreviewer.IsVisible = false;
+            grdContent.Margin         = new Thickness(0);
+        }
+    }
+
+    private void ChannelViewer_ChannelVisibilityChanged(object? sender, EventArgs e)
+    {
+        UpdateVisibility();
+    }
+
+    private void Visibility_PointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (session?.CaptureChannels == null)
+            return;
+
+        foreach (var channel in session.CaptureChannels)
+            channel.Hidden = false;
+
+        UpdateVisibility();
+    }
+
+    private void UpdateVisibility()
+    {
+        channelViewer.UpdateChannelVisibility();
+        sampleViewer.InvalidateVisual();
+    }
+
+    private void TkInScreen_PointerWheelChanged(object? sender, PointerWheelEventArgs e)
+    {
+        if (e.Delta.Y > 0)
+            tkInScreen.Value                     = Math.Min(tkInScreen.Maximum, tkInScreen.Value * 1.5);
+        else if (e.Delta.Y < 0) tkInScreen.Value = Math.Max(tkInScreen.Minimum, tkInScreen.Value / 1.5);
+    }
+
+    private void SgManager_DecodingComplete(object? sender, SigrokDecoderManager.DecodingEventArgs e)
+    {
+        annotationsViewer.BeginUpdate();
+
+        annotationsViewer.ClearAnnotations();
+
+        if (e.Annotations != null && e.Annotations.Any())
+            foreach (var grp in e.Annotations)
+                annotationsViewer.AddAnnotationsGroup(grp);
+
+        annotationsViewer.EndUpdate();
+    }
+
+    private async void ChannelViewer_ChannelClick(object? sender, ChannelEventArgs e)
+    {
+        var txt = sender as TextBlock;
+
+        if (txt == null)
+            return;
+
+        var chan = e.Channel;
+
+        if (chan == null)
+            return;
+
+        var picker = new ColorPickerDialog();
+
+        if (chan.ChannelColor != null)
+            picker.PickerColor = Color.FromUInt32(chan.ChannelColor.Value);
+        else
+            picker.PickerColor = AnalyzerColors.GetColor(chan.ChannelNumber);
+
+        var color = await picker.ShowDialog<Color?>(this);
+
+        if (color == null)
+            return;
+
+        chan.ChannelColor = color.Value.ToUInt32();
+        txt.Foreground    = GraphicObjectsCache.GetBrush(color.Value);
+        samplePreviewer.UpdateSamples(channelViewer.Channels, session.TotalSamples);
+        sampleViewer.InvalidateVisual();
+    }
+
+    private async void MnuAbout_Click(object? sender, RoutedEventArgs e)
+    {
+        var aboutDialog = new AboutDialog();
+        await aboutDialog.ShowDialog(this);
+    }
+
+    private async void MnuDocs_Click(object? sender, RoutedEventArgs e)
+    {
+        try {
+            OpenUrl("https://github.com/gusmanb/logicanalyzer/wiki");
+        }
+        catch {
+            await this.ShowError("Cannot open page.",
+                                 "Cannot start the default browser. You can access the online documentation in https://github.com/gusmanb/logicanalyzer/wiki");
+        }
+    }
+
+    private void OpenUrl(string url)
+    {
+        try {
+            Process.Start(url);
+        }
+        catch {
+            // hack because of this: https://github.com/dotnet/corefx/issues/10361
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) {
+                url = url.Replace("&", "^&");
+                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            }
+            else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux)) {
+                Process.Start("xdg-open", url);
+            }
+            else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX)) {
+                Process.Start("open", url);
+            }
+            else {
+                throw;
+            }
+        }
+    }
+
+    private void MainWindow_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyModifiers == KeyModifiers.Control)
+            switch (e.Key) {
+                case Key.Left: {
+                    var currentVal = scrSamplePos.Value;
+                    var maxVal     = sampleViewer.VisibleSamples;
+                    var newVal     = (int)currentVal - maxVal / 10;
+
+                    if (newVal < 0)
+                        newVal = 0;
+
+                    updateSamplesInDisplay(newVal, (int)tkInScreen.Value);
                 }
-            }
-        }
+                    break;
+                case Key.Right: {
+                    var currentVal = scrSamplePos.Value;
+                    var maxVal     = sampleViewer.VisibleSamples;
+                    var newVal     = (int)currentVal + maxVal / 10;
 
-        private async void LblInfo_PointerPressed(object? sender, PointerPressedEventArgs e)
-        {
-            if(driver != null)
-            {
-                var dlg = new AnalyzerInfoDialog();
-                dlg.Initialize(driver);
-                await dlg.ShowDialog(this);
+                    if (newVal > scrSamplePos.Maximum)
+                        newVal = (int)scrSamplePos.Maximum;
 
-                if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) || RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-                    e.Pointer.Capture(null);
-            }
-        }
-
-        private void ScrSamplePos_PointerWheelChanged(object? sender, PointerWheelEventArgs e)
-        {
-            if(e.Delta.Y > 0)
-            {
-                var currentVal = scrSamplePos.Value;
-                int newVal = (int)(currentVal - scrSamplePos.Maximum / 20);
-
-                if (newVal < 0)
-                    newVal = 0;
-
-                updateSamplesInDisplay(newVal, (int)tkInScreen.Value);
-            }
-            else if (e.Delta.Y < 0)
-            {
-                var currentVal = scrSamplePos.Value;
-                int newVal = (int)(currentVal + scrSamplePos.Maximum / 20);
-
-                if (newVal > scrSamplePos.Maximum)
-                    newVal = (int)scrSamplePos.Maximum;
-
-                updateSamplesInDisplay(newVal, (int)tkInScreen.Value);
-            }
-        }
-
-        private void SampleViewer_PointerWheelChanged(object? sender, PointerWheelEventArgs e)
-        {
-            if (e.KeyModifiers == KeyModifiers.Shift)
-            {
-                e.Handled = true;
-
-                if (e.Delta.Y > 0)
-                {
-                    var currentVal = tkInScreen.Value;
-                    int newVal = (int)currentVal * 2;
-
-                    if (newVal > tkInScreen.Maximum)
-                        newVal = (int)tkInScreen.Maximum;
-
-
-                    updateSamplesInDisplay((int)scrSamplePos.Value, newVal);
+                    updateSamplesInDisplay(newVal, (int)tkInScreen.Value);
                 }
-                else if (e.Delta.Y < 0)
-                {
-                    var currentVal = tkInScreen.Value;
-                    int newVal = (int)currentVal / 2;
+                    break;
+                case Key.Down: {
+                    var currentVal = scrSamplePos.Value;
+                    var maxVal     = sampleViewer.VisibleSamples;
+                    var newVal     = (int)currentVal - maxVal;
 
-                    if (newVal < tkInScreen.Minimum)
-                        newVal = (int)tkInScreen.Minimum;
+                    if (newVal < 0)
+                        newVal = 0;
 
-                    updateSamplesInDisplay((int)scrSamplePos.Value, newVal);
+                    updateSamplesInDisplay(newVal, (int)tkInScreen.Value);
                 }
-            }
-            else if (e.KeyModifiers == KeyModifiers.Control)
-            {
-                e.Handled = true;
+                    break;
+                case Key.Up: {
+                    var currentVal = scrSamplePos.Value;
+                    var maxVal     = sampleViewer.VisibleSamples;
+                    var newVal     = (int)currentVal + maxVal;
 
-                if (e.Delta.Y > 0)
-                {
-                    var increment = tkInScreen.Value / 4.0;
-                    var currentValue = scrSamplePos.Value;
-                    currentValue += (int)increment;
+                    if (newVal > scrSamplePos.Maximum)
+                        newVal = (int)scrSamplePos.Maximum;
 
-                    if(currentValue > scrSamplePos.Maximum)
-                        currentValue = (int)scrSamplePos.Maximum;
-
-                    updateSamplesInDisplay((int)currentValue, (int)tkInScreen.Value);
+                    updateSamplesInDisplay(newVal, (int)tkInScreen.Value);
                 }
-                else if (e.Delta.Y < 0)
-                {
-                    var increment = tkInScreen.Value / 4.0;
-                    var currentValue = scrSamplePos.Value;
-                    currentValue -= (int)increment;
+                    break;
+            }
+        else if (e.KeyModifiers == KeyModifiers.Shift)
+            switch (e.Key) {
+                case Key.Left: {
+                    var currentVal = scrSamplePos.Value;
+                    var newVal     = (int)currentVal - 1;
 
-                    if (currentValue < 0)
-                        currentValue = 0;
+                    if (newVal < 0)
+                        newVal = 0;
 
-                    updateSamplesInDisplay((int)currentValue, (int)tkInScreen.Value);
+                    updateSamplesInDisplay(newVal, (int)tkInScreen.Value);
                 }
-            }
-        }
+                    break;
+                case Key.Right: {
+                    var currentVal = scrSamplePos.Value;
+                    var newVal     = (int)currentVal + 1;
 
-        private void SamplePreviewer_PinnedChanged(object? sender, SamplePreviewer.PinnedEventArgs e)
-        {
-            if (e.Pinned)
-            {
-                tmrHideSamples.Change(Timeout.Infinite, Timeout.Infinite);
-                samplePreviewer.IsVisible = true;
-                grdContent.Margin = new Thickness(0, 0, 0, samplePreviewer.Bounds.Height);
-            }
-            else
-            {
-                tmrHideSamples.Change(Timeout.Infinite, Timeout.Infinite);
-                samplePreviewer.IsVisible = false;
-                grdContent.Margin = new Thickness(0);
-            }
-        }
+                    if (newVal > scrSamplePos.Maximum)
+                        newVal = (int)scrSamplePos.Maximum;
 
-        private void ChannelViewer_ChannelVisibilityChanged(object? sender, EventArgs e)
-        {
-            UpdateVisibility();
-        }
-
-        private void Visibility_PointerPressed(object? sender, PointerPressedEventArgs e)
-        {
-            if(session?.CaptureChannels == null)
-                return;
-
-            foreach(var channel in session.CaptureChannels)
-                channel.Hidden = false;
-
-            UpdateVisibility();
-        }
-
-        private void UpdateVisibility()
-        {
-            channelViewer.UpdateChannelVisibility();
-            sampleViewer.InvalidateVisual();
-        }
-
-        private void TkInScreen_PointerWheelChanged(object? sender, PointerWheelEventArgs e)
-        {
-            if (e.Delta.Y > 0)
-            {
-                tkInScreen.Value = Math.Min(tkInScreen.Maximum, tkInScreen.Value * 1.5);
-            }
-            else if(e.Delta.Y < 0)
-            {
-                tkInScreen.Value = Math.Max(tkInScreen.Minimum, tkInScreen.Value / 1.5);
-            }
-        }
-
-        private void SgManager_DecodingComplete(object? sender, SigrokDecoderManager.DecodingEventArgs e)
-        {
-            annotationsViewer.BeginUpdate();
-
-            annotationsViewer.ClearAnnotations();
-
-            if (e.Annotations != null && e.Annotations.Any())
-            {
-                
-
-                foreach(var grp in e.Annotations)
-                {
-                    annotationsViewer.AddAnnotationsGroup(grp);
+                    updateSamplesInDisplay(newVal, (int)tkInScreen.Value);
                 }
-
-                
+                    break;
             }
+    }
 
-            annotationsViewer.EndUpdate();
-        }
+    private async void SampleMarker_ShiftSamples(object? sender, EventArgs e)
+    {
+        var dlg = new ShiftChannelsDialog();
+        dlg.Initialize(channelViewer.Channels, session.TotalSamples - 1);
 
-        private async void ChannelViewer_ChannelClick(object? sender, ChannelEventArgs e)
-        {
-
-            var txt = sender as TextBlock;
-
-            if (txt == null)
-                return;
-
-            var chan = e.Channel;
-
-            if (chan == null)
-                return;
-
-            var picker = new ColorPickerDialog();
-
-            if (chan.ChannelColor != null)
-                picker.PickerColor = Color.FromUInt32(chan.ChannelColor.Value);
-            else
-                picker.PickerColor = AnalyzerColors.GetColor(chan.ChannelNumber);
-
-            var color = await picker.ShowDialog<Color?>(this);
-
-            if (color == null)
-                return;
-
-            chan.ChannelColor = color.Value.ToUInt32();
-            txt.Foreground = GraphicObjectsCache.GetBrush(color.Value);
-            samplePreviewer.UpdateSamples(channelViewer.Channels, session.TotalSamples);
-            sampleViewer.InvalidateVisual();
-        }
-
-        private async void MnuAbout_Click(object? sender, RoutedEventArgs e)
-        {
-            var aboutDialog = new AboutDialog();
-            await aboutDialog.ShowDialog(this);
-        }
-
-        private async void MnuDocs_Click(object? sender, RoutedEventArgs e)
-        {
-            try
-            {
-                OpenUrl("https://github.com/gusmanb/logicanalyzer/wiki");
-            }
-            catch 
-            { 
-                await this.ShowError("Cannot open page.", "Cannot start the default browser. You can access the online documentation in https://github.com/gusmanb/logicanalyzer/wiki");
-            }
-        }
-
-        private void OpenUrl(string url)
-        {
-            try
-            {
-                Process.Start(url);
-            }
-            catch
-            {
-                // hack because of this: https://github.com/dotnet/corefx/issues/10361
-                if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-                {
-                    url = url.Replace("&", "^&");
-                    Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-                }
-                else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
-                {
-                    Process.Start("xdg-open", url);
-                }
-                else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-                {
-                    Process.Start("open", url);
-                }
-                else
-                {
-                    throw;
-                }
-            }
-        }
-
-        private void MainWindow_KeyDown(object? sender, Avalonia.Input.KeyEventArgs e)
-        {
-            if (e.KeyModifiers == Avalonia.Input.KeyModifiers.Control)
-            {
-                switch (e.Key)
-                {
-                    case Key.Left:
-                        {
-                            var currentVal = scrSamplePos.Value;
-                            var maxVal = sampleViewer.VisibleSamples;
-                            int newVal = (int)currentVal - (maxVal / 10);
-
-                            if (newVal < 0)
-                                newVal = 0;
-
-                            updateSamplesInDisplay(newVal, (int)tkInScreen.Value);
-                        }
-                        break;
-                    case Key.Right:
-                        {
-                            var currentVal = scrSamplePos.Value;
-                            var maxVal = sampleViewer.VisibleSamples;
-                            int newVal = (int)currentVal + (maxVal / 10);
-
-                            if (newVal > scrSamplePos.Maximum)
-                                newVal = (int)scrSamplePos.Maximum;
-
-                            updateSamplesInDisplay(newVal, (int)tkInScreen.Value);
-                        }
-                        break;
-                    case Key.Down:
-                        {
-                            var currentVal = scrSamplePos.Value;
-                            var maxVal = sampleViewer.VisibleSamples;
-                            int newVal = (int)currentVal - maxVal;
-
-                            if (newVal < 0)
-                                newVal = 0;
-
-                            updateSamplesInDisplay(newVal, (int)tkInScreen.Value);
-                        }
-                        break;
-                    case Key.Up:
-                        {
-                            var currentVal = scrSamplePos.Value;
-                            var maxVal = sampleViewer.VisibleSamples;
-                            int newVal = (int)currentVal + maxVal;
-
-                            if (newVal > scrSamplePos.Maximum)
-                                newVal = (int)scrSamplePos.Maximum;
-
-                            updateSamplesInDisplay(newVal, (int)tkInScreen.Value);
-                        }
-                        break;
-                }
-            }
-            else if (e.KeyModifiers == KeyModifiers.Shift)
-            {
-                switch (e.Key)
-                {
-                    case Key.Left:
-                        {
-                            var currentVal = scrSamplePos.Value;
-                            int newVal = (int)currentVal - 1;
-
-                            if (newVal < 0)
-                                newVal = 0;
-
-                            updateSamplesInDisplay(newVal, (int)tkInScreen.Value);
-                        }
-                        break;
-                    case Key.Right:
-                        {
-                            var currentVal = scrSamplePos.Value;
-                            int newVal = (int)currentVal + 1;
-
-                            if (newVal > scrSamplePos.Maximum)
-                                newVal = (int)scrSamplePos.Maximum;
-
-                            updateSamplesInDisplay(newVal, (int)tkInScreen.Value);
-                        }
-                        break;
-
-                }
-
-            }
-        }
-
-        private async void SampleMarker_ShiftSamples(object? sender, EventArgs e)
-        {
-            var dlg = new ShiftChannelsDialog();
-            dlg.Initialize(channelViewer.Channels, session.TotalSamples - 1);
-
-            if (await dlg.ShowDialog<bool>(this))
-            {
-                foreach (var channel in dlg.ShiftedChannels)
-                {
-                    var samples = channel.Samples;
-
-                    if(samples == null)
-                        continue;
-
-                    int idx = Array.IndexOf(channelViewer.Channels, channel);
-
-                    List<byte> shiftedSamples = new List<byte>();
-
-                    if (dlg.ShiftDirection == ShiftDirection.Left)
-                    {
-                        shiftedSamples.AddRange(samples.Skip(dlg.ShiftAmmount));
-
-                        if (dlg.ShiftMode == ShiftMode.Low)
-                            shiftedSamples.AddRange(Enumerable.Range(0, dlg.ShiftAmmount).Select(c => (byte)0));
-                        else if (dlg.ShiftMode == ShiftMode.High)
-                            shiftedSamples.AddRange(Enumerable.Range(0, dlg.ShiftAmmount).Select(c => (byte)1));
-                        else
-                            shiftedSamples.AddRange(samples.Take(dlg.ShiftAmmount));
-                    }
-                    else
-                    {
-                        if (dlg.ShiftMode == ShiftMode.Low)
-                            shiftedSamples.AddRange(Enumerable.Range(0, dlg.ShiftAmmount).Select(c => (byte)0));
-                        else if (dlg.ShiftMode == ShiftMode.High)
-                            shiftedSamples.AddRange(Enumerable.Range(0, dlg.ShiftAmmount).Select(c => (byte)1));
-                        else
-                            shiftedSamples.AddRange(samples.Skip(samples.Length - dlg.ShiftAmmount));
-
-                        shiftedSamples.AddRange(samples.Take(samples.Length - dlg.ShiftAmmount));
-                    }
-
-                    channel.Samples = shiftedSamples.ToArray();
-                }
-
-                sampleViewer.BeginUpdate();
-                sampleViewer.EndUpdate();
-                samplePreviewer.UpdateSamples(channelViewer.Channels, session.TotalSamples);
-                samplePreviewer.ViewPosition = sampleViewer.FirstSample;
-            }
-        }
-
-        private async void MnuNew_Click(object? sender, RoutedEventArgs e)
-        {
-            var dlg = new CaptureDialog();
-            var drv = new EmulatedAnalyzerDriver(5);
-            dlg.Initialize(drv);
-
-            if(await dlg.ShowDialog<bool>(this))
-            {
-                var stn = dlg.SelectedSettings;
-                var channels = stn.CaptureChannels.Select(c => c.ChannelNumber).ToArray();
-                var names = stn.CaptureChannels.Select(c => c.ChannelName).ToArray();
-                var limits = drv.GetLimits(channels);
-
-                var dlgCreate = new CreateSamplesDialog();
-                dlgCreate.InsertMode = false;
-                dlgCreate.Initialize(
-                    channels,
-                    names, 
-                    stn.PreTriggerSamples + stn.PostTriggerSamples,
-                    stn.PreTriggerSamples + stn.PostTriggerSamples);
-                
-                var samples = await dlgCreate.ShowDialog<byte[][]?>(this);
+        if (await dlg.ShowDialog<bool>(this)) {
+            foreach (var channel in dlg.ShiftedChannels) {
+                var samples = channel.Samples;
 
                 if (samples == null)
-                    return;
+                    continue;
 
-                session = stn;
-                driver = drv;
-                
-                for (int chan = 0; chan < stn.CaptureChannels.Length; chan++)
-                    stn.CaptureChannels[chan].Samples = samples[chan];
+                var idx = Array.IndexOf(channelViewer.Channels, channel);
 
-                updateChannels();
+                var shiftedSamples = new List<byte>();
 
-                scrSamplePos.Maximum = samples.Length - 1;
-                updateSamplesInDisplay(sampleViewer.FirstSample, sampleViewer.VisibleSamples);
+                if (dlg.ShiftDirection == ShiftDirection.Left) {
+                    shiftedSamples.AddRange(samples.Skip(dlg.ShiftAmmount));
 
-                mnuSave.IsEnabled = true;
-                mnuExport.IsEnabled = true;
+                    if (dlg.ShiftMode == ShiftMode.Low)
+                        shiftedSamples.AddRange(Enumerable.Range(0, dlg.ShiftAmmount).Select(c => (byte)0));
+                    else if (dlg.ShiftMode == ShiftMode.High)
+                        shiftedSamples.AddRange(Enumerable.Range(0, dlg.ShiftAmmount).Select(c => (byte)1));
+                    else
+                        shiftedSamples.AddRange(samples.Take(dlg.ShiftAmmount));
+                }
+                else {
+                    if (dlg.ShiftMode == ShiftMode.Low)
+                        shiftedSamples.AddRange(Enumerable.Range(0, dlg.ShiftAmmount).Select(c => (byte)0));
+                    else if (dlg.ShiftMode == ShiftMode.High)
+                        shiftedSamples.AddRange(Enumerable.Range(0, dlg.ShiftAmmount).Select(c => (byte)1));
+                    else
+                        shiftedSamples.AddRange(samples.Skip(samples.Length - dlg.ShiftAmmount));
 
-                clearRegions();
+                    shiftedSamples.AddRange(samples.Take(samples.Length - dlg.ShiftAmmount));
+                }
 
-                updateSamplesInDisplay(Math.Max(session.PreTriggerSamples - 10, 0), Math.Min(100, samples.Length / 10));
-
-                LoadInfo();
+                channel.Samples = shiftedSamples.ToArray();
             }
+
+            sampleViewer.BeginUpdate();
+            sampleViewer.EndUpdate();
+            samplePreviewer.UpdateSamples(channelViewer.Channels, session.TotalSamples);
+            samplePreviewer.ViewPosition = sampleViewer.FirstSample;
         }
+    }
 
-        private async void SampleMarker_SamplesPasted(object? sender, SampleEventArgs e)
-        {
-            if (e.Sample > session.TotalSamples)
-            {
-                await this.ShowError("Out of range", "Cannot paste samples beyond the end of the sample range.");
-                return;
-            }
+    private async void MnuNew_Click(object? sender, RoutedEventArgs e)
+    {
+        var dlg = new CaptureDialog();
+        var drv = new EmulatedAnalyzerDriver(5);
+        dlg.Initialize(drv);
 
-            if(copiedSamples != null)
-                await InsertSamples(e.Sample, copiedSamples);
-        }
-
-        private async void SampleMarker_SamplesInserted(object? sender, SampleEventArgs e)
-        {
-
-            if (driver == null)
-                return;
-
-            if (e.Sample > session.TotalSamples)
-            {
-                await this.ShowError("Out of range", "Cannot insert samples beyond the end of the sample range.");
-                return;
-            }
-
-            var channels = session.CaptureChannels.Select(c => c.ChannelNumber).ToArray();
-            var names = session.CaptureChannels.Select(c => c.ChannelName).ToArray();
+        if (await dlg.ShowDialog<bool>(this)) {
+            var stn      = dlg.SelectedSettings;
+            var channels = stn.CaptureChannels.Select(c => c.ChannelNumber).ToArray();
+            var names    = stn.CaptureChannels.Select(c => c.ChannelName).ToArray();
+            var limits   = drv.GetLimits(channels);
 
             var dlgCreate = new CreateSamplesDialog();
-            dlgCreate.InsertMode = true;
+            dlgCreate.InsertMode = false;
             dlgCreate.Initialize(
-                channels,
-                names,
-                driver.GetLimits(channels).MaxTotalSamples - session.TotalSamples,
-                10);
+                                 channels,
+                                 names,
+                                 stn.PreTriggerSamples + stn.PostTriggerSamples,
+                                 stn.PreTriggerSamples + stn.PostTriggerSamples);
 
             var samples = await dlgCreate.ShowDialog<byte[][]?>(this);
 
             if (samples == null)
                 return;
 
-            await InsertSamples(e.Sample, samples);
-            
-        }
+            session = stn;
+            driver  = drv;
 
-        private async Task InsertSamples(int sample, IEnumerable<byte[]> newSamples)
-        {
+            for (var chan = 0; chan < stn.CaptureChannels.Length; chan++)
+                stn.CaptureChannels[chan].Samples = samples[chan];
 
-            if (driver == null)
-                return;
+            updateChannels();
 
-            var chans = session.CaptureChannels.Select(c => c.ChannelNumber).ToArray();
-            var maxSamples = driver.GetLimits(chans).MaxTotalSamples;
+            scrSamplePos.Maximum = samples.Length - 1;
+            updateSamplesInDisplay(sampleViewer.FirstSample, sampleViewer.VisibleSamples);
 
-            int nCount = newSamples.First().Count();
-
-            int total = session.TotalSamples + nCount;
-
-            if (session.TotalSamples + newSamples.First().Length > maxSamples)
-            {
-                await this.ShowError("Error", $"Total samples exceed the maximum permitted for this mode ({maxSamples}).");
-                return;
-            }
-
-            for(int chan = 0; chan < session.CaptureChannels.Length; chan++)
-            {
-                var channel = session.CaptureChannels[chan];
-                var cSamples = channel.Samples;
-
-                if (cSamples == null)
-                    continue;
-
-                List<byte> nsList = new List<byte>();
-                nsList.AddRange(cSamples.Take(sample));
-                nsList.AddRange(newSamples.Skip(chan).First());
-                nsList.AddRange(cSamples.Skip(sample));
-                channel.Samples = nsList.ToArray();
-            }
-
-            var regions = sampleViewer.Regions;
-            List<SampleRegion> finalRegions = new List<SampleRegion>();
-
-            int preSamples = sample <= session.PreTriggerSamples ? session.PreTriggerSamples + nCount : session.PreTriggerSamples;
-
-            foreach (var region in regions)
-            {
-                int minRegion = Math.Min(region.FirstSample, region.LastSample);
-                int maxRegion = Math.Max(region.FirstSample, region.LastSample);
-
-                if (minRegion < sample && maxRegion >= sample)
-                    region.LastSample += nCount;
-                else if (maxRegion > sample)
-                {
-                    region.FirstSample += nCount;
-                    region.LastSample += nCount;
-                }
-
-                finalRegions.Add(region);
-            }
-
-            UpdateSamples(sample, total, preSamples, finalRegions);
-        }
-
-        private async void SampleMarker_SamplesCopied(object? sender, SamplesEventArgs e)
-        {
-            if (e.FirstSample + e.SampleCount > session.TotalSamples)
-            {
-                await this.ShowError("Out of range", "Selected range outside of the sample bounds.");
-                return;
-            }
-
-            copiedSamples = session.CaptureChannels.Select(c => c.Samples.Skip(e.FirstSample).Take(e.SampleCount).ToArray());
-        }
-
-        private async void SampleMarker_SamplesCutted(object? sender, SamplesEventArgs e)
-        {
-            if (e.FirstSample + e.SampleCount > session.TotalSamples)
-            {
-                await this.ShowError("Out of range", "Selected range outside of the sample bounds.");
-                return;
-            }
-
-            copiedSamples = session.CaptureChannels.Select(c => c.Samples.Skip(e.FirstSample).Take(e.SampleCount).ToArray());
-            DeleteSamples(e);
-        }
-
-        private async void SampleMarker_SamplesDeleted(object? sender, SamplesEventArgs e)
-        {
-            if (e.FirstSample >= session.TotalSamples)
-            {
-                await this.ShowError("Out of range", "Selected range outside of the sample bounds.");
-                return;
-            }
-
-            DeleteSamples(e);
-        }
-
-        void DeleteSamples(SamplesEventArgs e)
-        {
-            var lastSample = e.FirstSample + e.SampleCount - 1;
-            var triggerSample = sampleViewer.PreSamples - 1;
-
-            int nCount = session.TotalSamples - (e.SampleCount + 1); //+1?
-
-            for (int chan = 0; chan < session.CaptureChannels.Length; chan++)
-            {
-                var channel = session.CaptureChannels[chan];
-                var cSamples = channel.Samples;
-
-                if (cSamples == null)
-                    continue;
-
-                List<byte> finalSamples = new List<byte>();
-                finalSamples.AddRange(cSamples.Take(e.FirstSample));
-                finalSamples.AddRange(cSamples.Skip(e.FirstSample + e.SampleCount + 1));
-                channel.Samples = finalSamples.ToArray();
-            }
-
-            var finalPreSamples = e.FirstSample > triggerSample ? session.PreTriggerSamples : session.PreTriggerSamples - e.SampleCount;
-
-            var regions = sampleViewer.Regions;
-            List<SampleRegion> finalRegions = new List<SampleRegion>();
-
-            foreach (var region in regions)
-            {
-                int minRegion = Math.Min(region.FirstSample, region.LastSample);
-                int maxRegion = Math.Max(region.FirstSample, region.LastSample);
-
-                if (minRegion >= e.FirstSample && maxRegion <= lastSample) //removed
-                    continue;
-
-                if (maxRegion <= e.FirstSample && maxRegion <= lastSample) //Region before delete, do not modify
-                {
-                    finalRegions.Add(region);
-                    continue;
-                }
-                else if (minRegion >= e.FirstSample && minRegion >= lastSample) //Region after delete, offset n samples
-                {
-                    region.FirstSample -= e.SampleCount;
-                    region.LastSample -= e.SampleCount;
-                    finalRegions.Add(region);
-                    continue;
-                }
-                else if (minRegion >= e.FirstSample && maxRegion > lastSample) //Begin of region cropped
-                {
-                    region.FirstSample = lastSample;
-                    region.LastSample = maxRegion;
-
-                    if (region.LastSample - region.FirstSample < 1) //Regions smaller than 2 samples are removed
-                        continue;
-
-                    region.FirstSample -= e.SampleCount;
-                    region.LastSample -= e.SampleCount;
-                    finalRegions.Add(region);
-                    continue;
-                }
-                else if (minRegion < e.FirstSample && maxRegion <= lastSample) //End of region cropped
-                {
-                    region.FirstSample = minRegion;
-                    region.LastSample = e.FirstSample;
-
-                    if (region.LastSample - region.FirstSample < 1) //Regions smaller than 2 samples are removed
-                        continue;
-
-                    finalRegions.Add(region);
-                    continue;
-                }
-                else //Deleted samples are inside region (not possible, just left for sanity)
-                {
-                    region.LastSample -= e.SampleCount;
-
-                    if (region.LastSample - region.FirstSample < 1) //Regions smaller than 2 samples are removed
-                        continue;
-
-                    finalRegions.Add(region);
-                    continue;
-                }
-            }
-
-            UpdateSamples(e.FirstSample, nCount, finalPreSamples, finalRegions);
-        }
-
-        private void UpdateSamples(int firstSample, int totalSamples, int finalPreSamples, List<SampleRegion> finalRegions)
-        {
-            session.PreTriggerSamples = finalPreSamples;
-            session.PostTriggerSamples = totalSamples - finalPreSamples;
-
-            sampleViewer.BeginUpdate();
-            sampleViewer.PreSamples = 0;
-            sampleViewer.Bursts = null;
-            sampleViewer.EndUpdate();
-
-            samplePreviewer.UpdateSamples(channelViewer.Channels, session.TotalSamples);
-            samplePreviewer.ViewPosition = sampleViewer.FirstSample;
+            mnuSave.IsEnabled   = true;
+            mnuExport.IsEnabled = true;
 
             clearRegions();
 
-            if (finalRegions.Count > 0)
-                addRegions(finalRegions);
+            updateSamplesInDisplay(Math.Max(session.PreTriggerSamples - 10, 0), Math.Min(100, samples.Length / 10));
 
-            
+            LoadInfo();
+        }
+    }
 
-            scrSamplePos.Maximum = totalSamples - 1;
-            updateSamplesInDisplay(firstSample - 1, (int)tkInScreen.Value);
-
+    private async void SampleMarker_SamplesPasted(object? sender, SampleEventArgs e)
+    {
+        if (e.Sample > session.TotalSamples) {
+            await this.ShowError("Out of range", "Cannot paste samples beyond the end of the sample range.");
+            return;
         }
 
-        private void SampleMarker_UserMarkerSelected(object? sender, UserMarkerEventArgs e)
-        {
-            if (e.Position > session.TotalSamples)
-                return;
+        if (copiedSamples != null)
+            await InsertSamples(e.Sample, copiedSamples);
+    }
 
-            updateUserMarkers(e.Position);
+    private async void SampleMarker_SamplesInserted(object? sender, SampleEventArgs e)
+    {
+        if (driver == null)
+            return;
+
+        if (e.Sample > session.TotalSamples) {
+            await this.ShowError("Out of range", "Cannot insert samples beyond the end of the sample range.");
+            return;
         }
 
-        private async void SampleMarker_MeasureSamples(object? sender, SamplesEventArgs e)
-        {
-            if (e.FirstSample + e.SampleCount > session.TotalSamples)
-            {
-                await this.ShowError("Out of range", "Selected range outside of the sample bounds.");
-                return;
+        var channels = session.CaptureChannels.Select(c => c.ChannelNumber).ToArray();
+        var names    = session.CaptureChannels.Select(c => c.ChannelName).ToArray();
+
+        var dlgCreate = new CreateSamplesDialog();
+        dlgCreate.InsertMode = true;
+        dlgCreate.Initialize(
+                             channels,
+                             names,
+                             driver.GetLimits(channels).MaxTotalSamples - session.TotalSamples,
+                             10);
+
+        var samples = await dlgCreate.ShowDialog<byte[][]?>(this);
+
+        if (samples == null)
+            return;
+
+        await InsertSamples(e.Sample, samples);
+    }
+
+    private async Task InsertSamples(int sample, IEnumerable<byte[]> newSamples)
+    {
+        if (driver == null)
+            return;
+
+        var chans      = session.CaptureChannels.Select(c => c.ChannelNumber).ToArray();
+        var maxSamples = driver.GetLimits(chans).MaxTotalSamples;
+
+        var nCount = newSamples.First().Count();
+
+        var total = session.TotalSamples + nCount;
+
+        if (session.TotalSamples + newSamples.First().Length > maxSamples) {
+            await this.ShowError("Error", $"Total samples exceed the maximum permitted for this mode ({maxSamples}).");
+            return;
+        }
+
+        for (var chan = 0; chan < session.CaptureChannels.Length; chan++) {
+            var channel  = session.CaptureChannels[chan];
+            var cSamples = channel.Samples;
+
+            if (cSamples == null)
+                continue;
+
+            var nsList = new List<byte>();
+            nsList.AddRange(cSamples.Take(sample));
+            nsList.AddRange(newSamples.Skip(chan).First());
+            nsList.AddRange(cSamples.Skip(sample));
+            channel.Samples = nsList.ToArray();
+        }
+
+        var regions      = sampleViewer.Regions;
+        var finalRegions = new List<SampleRegion>();
+
+        var preSamples = sample <= session.PreTriggerSamples
+                             ? session.PreTriggerSamples + nCount
+                             : session.PreTriggerSamples;
+
+        foreach (var region in regions) {
+            var minRegion = Math.Min(region.FirstSample, region.LastSample);
+            var maxRegion = Math.Max(region.FirstSample, region.LastSample);
+
+            if (minRegion < sample && maxRegion >= sample) {
+                region.LastSample += nCount;
+            }
+            else if (maxRegion > sample) {
+                region.FirstSample += nCount;
+                region.LastSample  += nCount;
             }
 
-            var names = channelViewer.Channels.Select(c => c.ChannelName).ToArray();
-
-            for (int buc = 0; buc < names.Length; buc++)
-                if (string.IsNullOrWhiteSpace(names[buc]))
-                    names[buc] = (buc + 1).ToString();
-
-            MeasureDialog dlg = new MeasureDialog();
-            dlg.SetData(names, session.CaptureChannels.Select(c => c.Samples != null ? c.Samples.Skip(e.FirstSample).Take(e.SampleCount).ToArray() : new byte[0]), session.Frequency);
-            await dlg.ShowDialog(this);
-
+            finalRegions.Add(region);
         }
 
-        private async void MnuNetSettings_Click(object? sender, RoutedEventArgs e)
-        {
+        UpdateSamples(sample, total, preSamples, finalRegions);
+    }
 
-            if (driver == null)
-                return;
+    private async void SampleMarker_SamplesCopied(object? sender, SamplesEventArgs e)
+    {
+        if (e.FirstSample + e.SampleCount > session.TotalSamples) {
+            await this.ShowError("Out of range", "Selected range outside of the sample bounds.");
+            return;
+        }
 
-            var dlg = new NetworkSettingsDialog();
+        copiedSamples =
+            session.CaptureChannels.Select(c => c.Samples.Skip(e.FirstSample).Take(e.SampleCount).ToArray());
+    }
 
-            if (await dlg.ShowDialog<bool>(this))
+    private async void SampleMarker_SamplesCutted(object? sender, SamplesEventArgs e)
+    {
+        if (e.FirstSample + e.SampleCount > session.TotalSamples) {
+            await this.ShowError("Out of range", "Selected range outside of the sample bounds.");
+            return;
+        }
+
+        copiedSamples =
+            session.CaptureChannels.Select(c => c.Samples.Skip(e.FirstSample).Take(e.SampleCount).ToArray());
+        DeleteSamples(e);
+    }
+
+    private async void SampleMarker_SamplesDeleted(object? sender, SamplesEventArgs e)
+    {
+        if (e.FirstSample >= session.TotalSamples) {
+            await this.ShowError("Out of range", "Selected range outside of the sample bounds.");
+            return;
+        }
+
+        DeleteSamples(e);
+    }
+
+    private void DeleteSamples(SamplesEventArgs e)
+    {
+        var lastSample    = e.FirstSample + e.SampleCount - 1;
+        var triggerSample = sampleViewer.PreSamples - 1;
+
+        var nCount = session.TotalSamples - (e.SampleCount + 1); //+1?
+
+        for (var chan = 0; chan < session.CaptureChannels.Length; chan++) {
+            var channel  = session.CaptureChannels[chan];
+            var cSamples = channel.Samples;
+
+            if (cSamples == null)
+                continue;
+
+            var finalSamples = new List<byte>();
+            finalSamples.AddRange(cSamples.Take(e.FirstSample));
+            finalSamples.AddRange(cSamples.Skip(e.FirstSample + e.SampleCount + 1));
+            channel.Samples = finalSamples.ToArray();
+        }
+
+        var finalPreSamples = e.FirstSample > triggerSample
+                                  ? session.PreTriggerSamples
+                                  : session.PreTriggerSamples - e.SampleCount;
+
+        var regions      = sampleViewer.Regions;
+        var finalRegions = new List<SampleRegion>();
+
+        foreach (var region in regions) {
+            var minRegion = Math.Min(region.FirstSample, region.LastSample);
+            var maxRegion = Math.Max(region.FirstSample, region.LastSample);
+
+            if (minRegion >= e.FirstSample && maxRegion <= lastSample) //removed
+                continue;
+
+            if (maxRegion <= e.FirstSample && maxRegion <= lastSample) //Region before delete, do not modify
             {
-                bool res = driver.SendNetworkConfig(dlg.AccessPoint, dlg.Password, dlg.Address, dlg.Port);
+                finalRegions.Add(region);
+                continue;
+            }
+            else if (minRegion >= e.FirstSample && minRegion >= lastSample) //Region after delete, offset n samples
+            {
+                region.FirstSample -= e.SampleCount;
+                region.LastSample  -= e.SampleCount;
+                finalRegions.Add(region);
+                continue;
+            }
+            else if (minRegion >= e.FirstSample && maxRegion > lastSample) //Begin of region cropped
+            {
+                region.FirstSample = lastSample;
+                region.LastSample  = maxRegion;
 
-                if (!res)
-                    await this.ShowError("Error", "Error updating network settings, restart the device and try again.");
-                else
-                    await this.ShowInfo("Updated", "Network settings updated successfully.");
+                if (region.LastSample - region.FirstSample < 1) //Regions smaller than 2 samples are removed
+                    continue;
+
+                region.FirstSample -= e.SampleCount;
+                region.LastSample  -= e.SampleCount;
+                finalRegions.Add(region);
+                continue;
+            }
+            else if (minRegion < e.FirstSample && maxRegion <= lastSample) //End of region cropped
+            {
+                region.FirstSample = minRegion;
+                region.LastSample  = e.FirstSample;
+
+                if (region.LastSample - region.FirstSample < 1) //Regions smaller than 2 samples are removed
+                    continue;
+
+                finalRegions.Add(region);
+                continue;
+            }
+            else //Deleted samples are inside region (not possible, just left for sanity)
+            {
+                region.LastSample -= e.SampleCount;
+
+                if (region.LastSample - region.FirstSample < 1) //Regions smaller than 2 samples are removed
+                    continue;
+
+                finalRegions.Add(region);
+                continue;
             }
         }
 
-        private async void MnuExport_Click(object? sender, RoutedEventArgs e)
-        {
-            try
-            {
-                var sf = new SaveFileDialog();
-                {
-                    sf.Filters.Add(new FileDialogFilter { Name = "Comma-separated values file", Extensions = new System.Collections.Generic.List<string> { "csv" } });
+        UpdateSamples(e.FirstSample, nCount, finalPreSamples, finalRegions);
+    }
 
-                    var file = await sf.ShowAsync(this);
+    private void UpdateSamples(int firstSample, int totalSamples, int finalPreSamples, List<SampleRegion> finalRegions)
+    {
+        session.PreTriggerSamples  = finalPreSamples;
+        session.PostTriggerSamples = totalSamples - finalPreSamples;
 
-                    if (string.IsNullOrWhiteSpace(file))
+        sampleViewer.BeginUpdate();
+        sampleViewer.PreSamples = 0;
+        sampleViewer.Bursts     = null;
+        sampleViewer.EndUpdate();
+
+        samplePreviewer.UpdateSamples(channelViewer.Channels, session.TotalSamples);
+        samplePreviewer.ViewPosition = sampleViewer.FirstSample;
+
+        clearRegions();
+
+        if (finalRegions.Count > 0)
+            addRegions(finalRegions);
+
+
+        scrSamplePos.Maximum = totalSamples - 1;
+        updateSamplesInDisplay(firstSample - 1, (int)tkInScreen.Value);
+    }
+
+    private void SampleMarker_UserMarkerSelected(object? sender, UserMarkerEventArgs e)
+    {
+        if (e.Position > session.TotalSamples)
+            return;
+
+        updateUserMarkers(e.Position);
+    }
+
+    private async void SampleMarker_MeasureSamples(object? sender, SamplesEventArgs e)
+    {
+        if (e.FirstSample + e.SampleCount > session.TotalSamples) {
+            await this.ShowError("Out of range", "Selected range outside of the sample bounds.");
+            return;
+        }
+
+        var names = channelViewer.Channels.Select(c => c.ChannelName).ToArray();
+
+        for (var buc = 0; buc < names.Length; buc++)
+            if (string.IsNullOrWhiteSpace(names[buc]))
+                names[buc] = (buc + 1).ToString();
+
+        var dlg = new MeasureDialog();
+        dlg.SetData(names,
+                    session.CaptureChannels.Select(c => c.Samples != null
+                                                            ? c.Samples.Skip(e.FirstSample).Take(e.SampleCount)
+                                                               .ToArray()
+                                                            : new byte[0]), session.Frequency);
+        await dlg.ShowDialog(this);
+    }
+
+    private async void MnuNetSettings_Click(object? sender, RoutedEventArgs e)
+    {
+        if (driver == null)
+            return;
+
+        var dlg = new NetworkSettingsDialog();
+
+        if (await dlg.ShowDialog<bool>(this)) {
+            var res = driver.SendNetworkConfig(dlg.AccessPoint, dlg.Password, dlg.Address, dlg.Port);
+
+            if (!res)
+                await this.ShowError("Error", "Error updating network settings, restart the device and try again.");
+            else
+                await this.ShowInfo("Updated", "Network settings updated successfully.");
+        }
+    }
+
+    #region  Voltage setup control
+    private async void mnuVoltSettings_Click(object? sender, RoutedEventArgs e)
+    {
+        try {
+            await Console.Error.WriteLineAsync("mnuVoltSettings_Click");
+            // if (driver == null)
+            //     return;
+            try {
+                List<List<uint>> v = [];
+                switch (driver) {
+                    case EmulatedAnalyzerDriver em:
                         return;
 
-                    StreamWriter sw = new StreamWriter(File.Create(file));
+                    case MultiAnalyzerDriver mu:
+                        v.AddRange(mu.connectedDevices.Select(dev => dev.Voltages.ToList()));
+                        break;
 
-                    StringBuilder sb = new StringBuilder();
+                    case LogicAnalyzerDriver lo:
+                        v.Add(lo.Voltages.ToList());
+                        break;
 
-                    for (int buc = 0; buc < channelViewer.Channels.Length; buc++)
-                    {
-                        sb.Append(string.IsNullOrWhiteSpace(channelViewer.Channels[buc].ChannelName) ? $"Channel {buc + 1}" : channelViewer.Channels[buc].ChannelName);
+                    default:
+                        break;
+                    //throw new ArgumentOutOfRangeException();
+                }
 
-                        if (buc < channelViewer.Channels.Length - 1)
-                            sb.Append(",");
-                    }
+                // setup dialog before display
+                //var dlg = new VoltageSetupDialog(v);
+                var dlg    = new VoltageSetupDialog(4);
+                var dlgRes = await dlg.ShowDialog<bool>(this);
+                if (!dlgRes) return;
+                var action = dlg.dlgActionResult == 1 ? VoltSetAction.ActionWithCapture : VoltSetAction.ActionUpdNow;
+
+                await Console.Error.WriteLineAsync($"VoltSetAction: {action}");
+
+                switch (action) {
+                    case VoltSetAction.ActionWithCapture:
+                        // only update Voltages field(s) in devices
+                        switch (driver) {
+                            case LogicAnalyzerDriver lo:
+                                lo.Voltages = v[0].ToArray();
+                                break;
+
+                            case MultiAnalyzerDriver mu:
+                                foreach (var dev in mu.connectedDevices) {
+                                    dev.Voltages = v[0].ToArray();
+                                    v.RemoveAt(0);
+                                }
+
+                                break;
+
+                            default:
+                                throw new ArgumentOutOfRangeException();
+                        }
+
+                        await this.ShowInfo("Saved", "Input voltages will be set before capture starts.");
+                        return;
+
+                    case VoltSetAction.ActionUpdNow:
+                        var res = CaptureError.None;
+                        switch (driver) {
+                            case LogicAnalyzerDriver lo:
+                                res = lo.SetVoltages(v[0]);
+                                break;
+
+                            case MultiAnalyzerDriver mu:
+                                foreach (var dev in mu.connectedDevices) {
+                                    //TODO fix me
+                                    res = mu.SetVoltages(v[0]);
+                                    v.RemoveAt(0);
+                                }
+
+                                break;
+
+                            default:
+                                throw new ArgumentOutOfRangeException();
+                        }
+
+                        if (res == CaptureError.None)
+                            await this.ShowInfo("Success", "Input voltages are set.");
+                        else
+                            await this.ShowError("Error",
+                                                 "Error setting input voltages, restart the device and try again.");
+                        return;
+
+                    case VoltSetAction.ActionNone:
+                    default:
+                        throw new ArgumentOutOfRangeException();
+                }
+            }
+            catch (Exception ex) {
+                await Console.Error.WriteLineAsync(ex.ToString());
+                throw; // TODO handle exception
+            }
+        }
+        catch (Exception exx) {
+            throw; // TODO handle exception
+        }
+    }
+    #endregion
+
+    private async void MnuExport_Click(object? sender, RoutedEventArgs e)
+    {
+        try {
+            var sf = new SaveFileDialog();
+            {
+                sf.Filters.Add(new FileDialogFilter
+                               { Name = "Comma-separated values file", Extensions = new List<string> { "csv" } });
+
+                var file = await sf.ShowAsync(this);
+
+                if (string.IsNullOrWhiteSpace(file))
+                    return;
+
+                var sw = new StreamWriter(File.Create(file));
+
+                var sb = new StringBuilder();
+
+                for (var buc = 0; buc < channelViewer.Channels.Length; buc++) {
+                    sb.Append(string.IsNullOrWhiteSpace(channelViewer.Channels[buc].ChannelName)
+                                  ? $"Channel {buc + 1}"
+                                  : channelViewer.Channels[buc].ChannelName);
+
+                    if (buc < channelViewer.Channels.Length - 1)
+                        sb.Append(",");
+                }
+
+                sw.WriteLine(sb.ToString());
+
+                for (var sample = 0; sample < session.TotalSamples; sample++) {
+                    sb.Clear();
+
+                    for (var buc = 0; buc < session.CaptureChannels.Length; buc++)
+                        sb.Append($"{session.CaptureChannels[buc].Samples[sample]},");
+
+                    sb.Remove(sb.Length - 1, 1);
 
                     sw.WriteLine(sb.ToString());
-
-                    for (int sample = 0; sample < session.TotalSamples; sample++)
-                    {
-                        sb.Clear();
-
-                        for (int buc = 0; buc < session.CaptureChannels.Length; buc++)
-                            sb.Append($"{session.CaptureChannels[buc].Samples[sample]},");
-
-                        sb.Remove(sb.Length - 1, 1);
-
-                        sw.WriteLine(sb.ToString());
-                    }
-
-                    sw.Close();
-                    sw.Dispose();
-                }
-            }
-            catch (Exception ex)
-            {
-                await this.ShowError("Unhandled exception", $"{ex.Message} - {ex.StackTrace}");
-            }
-        }
-
-        private void MnuExit_Click(object? sender, RoutedEventArgs e)
-        {
-            Close();
-        }
-
-        private void Driver_CaptureCompleted(object? sender, CaptureEventArgs e)
-        {
-            Dispatcher.UIThread.InvokeAsync(async () =>
-            {
-                clearRegions();
-
-                if (!e.Success)
-                {
-                    await this.ShowError("Error", "Error capturing samples, try again and if the error persist restart the application and the device.");
                 }
 
-                updateChannels();
-
-                sampleViewer.Bursts = session.Bursts?.Select(b => b.BurstSampleStart).ToArray();
-                sampleMarker.Bursts = session.Bursts;
-
-                btnCapture.IsEnabled = true;
-                btnRepeat.IsEnabled = true;
-                btnOpenClose.IsEnabled = true;
-                btnAbort.IsEnabled = false;
-                mnuSave.IsEnabled = true;
-                mnuExport.IsEnabled = true;
-
-                mnuSettings.IsEnabled = driver?.DriverType == AnalyzerDriverType.Serial && (driver.DeviceVersion?.Contains("WIFI") ?? false);
-
-                scrSamplePos.Maximum = session.TotalSamples - 1;
-                updateSamplesInDisplay(session.PreTriggerSamples - 2, Math.Max(session.PreTriggerSamples - 10, 0));
-
-                LoadInfo();
-                GetPowerStatus();
-            });
+                sw.Close();
+                sw.Dispose();
+            }
         }
-
-        private void ExtractSamples(AnalyzerChannel channel, int ChannelIndex, UInt128[]? samples)
-        {
-            if (channel == null || samples == null)
-                return;
-
-            UInt128 mask = (UInt128)1 << ChannelIndex;
-            channel.Samples = samples.Select(s => (s & mask) != 0 ? (byte)1 : (byte)0).ToArray();
+        catch (Exception ex) {
+            await this.ShowError("Unhandled exception", $"{ex.Message} - {ex.StackTrace}");
         }
+    }
 
-        private async void btnOpenClose_Click(object? sender, EventArgs e)
-        {
+    private void MnuExit_Click(object? sender, RoutedEventArgs e)
+    {
+        Close();
+    }
+
+    private void Driver_CaptureCompleted(object? sender, CaptureEventArgs e)
+    {
+        Dispatcher.UIThread.InvokeAsync(async () => {
+            clearRegions();
+
+            if (!e.Success)
+                await this.ShowError("Error",
+                                     "Error capturing samples, try again and if the error persist restart the application and the device.");
+
+            updateChannels();
+
+            sampleViewer.Bursts = session.Bursts?.Select(b => b.BurstSampleStart).ToArray();
+            sampleMarker.Bursts = session.Bursts;
+
+            btnCapture.IsEnabled   = true;
+            btnRepeat.IsEnabled    = true;
+            btnOpenClose.IsEnabled = true;
+            btnAbort.IsEnabled     = false;
+            mnuSave.IsEnabled      = true;
+            mnuExport.IsEnabled    = true;
+
+            mnuSettings.IsEnabled = driver?.DriverType == AnalyzerDriverType.Serial &&
+                                    (driver.DeviceVersion?.Contains("WIFI") ?? false);
+
+            scrSamplePos.Maximum = session.TotalSamples - 1;
+            updateSamplesInDisplay(session.PreTriggerSamples - 2, Math.Max(session.PreTriggerSamples - 10, 0));
+
+            LoadInfo();
+            GetPowerStatus();
+        });
+    }
+
+    private void ExtractSamples(AnalyzerChannel channel, int ChannelIndex, UInt128[]? samples)
+    {
+        if (channel == null || samples == null)
+            return;
+
+        var mask = (UInt128)1 << ChannelIndex;
+        channel.Samples = samples.Select(s => (s & mask) != 0 ? (byte)1 : (byte)0).ToArray();
+    }
+
+    private async void btnOpenClose_Click(object? sender, EventArgs e)
+    {
+        try {
             if (driver == null)
+                // Open action
             {
-                if (ddPorts.SelectedIndex == -1)
-                {
+                if (ddPorts.SelectedIndex == -1) {
                     await this.ShowError("Error", "Select a serial port to connect.");
                     return;
                 }
 
-                try
-                {
-                    var port = ddPorts.SelectedItem as PortItem;
-
-                    if (port == null)
+                try {
+                    if (ddPorts.SelectedItem is not PortItem port)
                         return;
 
-                    switch(port.Port)
-                    {
-                        case "Autodetect":
-                            driver = await BeginAutodetect();
-                            break;
-                        case "Network":
-                            driver = await BeginNetwork();
-                            break;
-                        case "Multidevice":
-                            driver = await BeginMultidevice();
-                            break;
-                        default:
-                            driver = await BeginSerial(port.Port);
-                            break;
+                    driver = port.Port switch {
+                                 "Autodetect"  => await BeginAutodetect(),
+                                 "Network"     => await BeginNetwork(),
+                                 "Multidevice" => await BeginMultidevice(),
+                                 _             => await BeginSerial(port.Port)
+                             };
 
-                    }
-
-                    if (driver != null)
-                    {
+                    if (driver != null) {
                         driver.CaptureCompleted += Driver_CaptureCompleted;
-                        lblBootloader.IsVisible = true;
-                        lblInfo.IsVisible = true;
+                        lblBootloader.IsVisible =  true;
+                        lblInfo.IsVisible       =  true;
                     }
                 }
-                catch(Exception ex)
-                {
+                catch (Exception ex) {
                     await this.ShowError("Error", $"Cannot connect to device: ({ex.Message}).");
                     return;
                 }
 
-                if (driver != null)
+                if (driver != null) // the hardware device was opened
                 {
                     lblConnectedDevice.Text = driver.DeviceVersion;
-                    ddPorts.IsEnabled = false;
-                    btnRefresh.IsEnabled = false;
-                    btnOpenClose.Content = "Close device";
-                    btnCapture.IsEnabled = true;
-                    btnRepeat.IsEnabled = true;
-                    mnuSettings.IsEnabled = driver.DriverType == AnalyzerDriverType.Serial && (driver.DeviceVersion?.Contains("WIFI") ?? false);
+                    ddPorts.IsEnabled       = false;
+                    btnRefresh.IsEnabled    = false;
+                    btnOpenClose.Content    = "Close device";
+                    btnCapture.IsEnabled    = true;
+                    btnRepeat.IsEnabled     = true;
+                    mnuSettings.IsEnabled = driver.DriverType == AnalyzerDriverType.Serial &&
+                                            (driver.DeviceVersion?.Contains("WIFI") ?? false);
                     tmrPower.Change(30000, Timeout.Infinite);
-                    driver.CaptureCompleted += Driver_CaptureCompleted;
+                    driver.CaptureCompleted   += Driver_CaptureCompleted;
+                    mnuVoltSettings.IsEnabled =  true;
                 }
-
-                
             }
-            else
-            {
+            else {
+                // Close action
                 driver.Dispose();
-                driver = null;
+                driver                  = null;
                 lblConnectedDevice.Text = "< None >";
-                ddPorts.IsEnabled = true;
-                btnRefresh.IsEnabled = true;
-                btnOpenClose.Content = "Open device";
+                ddPorts.IsEnabled       = true;
+                btnRefresh.IsEnabled    = true;
+                btnOpenClose.Content    = "Open device";
                 RefreshPorts();
-                btnCapture.IsEnabled = false;
-                btnRepeat.IsEnabled = false;
+                btnCapture.IsEnabled  = false;
+                btnRepeat.IsEnabled   = false;
                 mnuSettings.IsEnabled = false;
                 tmrPower.Change(Timeout.Infinite, Timeout.Infinite);
-                lblBootloader.IsVisible = true;
-                lblInfo.IsVisible = true;
-                currentKnownDevice = null;
+                lblBootloader.IsVisible   = true;
+                lblInfo.IsVisible         = true;
+                currentKnownDevice        = null;
+                mnuVoltSettings.IsEnabled = false;
             }
 
             GetPowerStatus();
         }
-
-        private async Task<AnalyzerDriverBase?> BeginSerial(string port)
-        {
-            try
-            {
-                return new LogicAnalyzerDriver(port);
-            }
-            catch (Exception ex)
-            {
-                await this.ShowError("Error", $"Cannot connect to device: ({ex.Message}).");
-                return null;
-            }
+        catch (Exception ex) {
+            await Console.Error.WriteLineAsync(ex.ToString());
+            throw; // TODO handle exception
         }
+    }
 
-        private async Task<AnalyzerDriverBase?> BeginMultidevice()
-        {
-            try
-            {
-                MultiConnectDialog dlg = new MultiConnectDialog();
-
-                if (!await dlg.ShowDialog<bool>(this) || dlg.ConnectionStrings == null)
-                    return null;
-
-                return new MultiAnalyzerDriver(dlg.ConnectionStrings);
-            }
-            catch (Exception ex)
-            {
-                await this.ShowError("Error", $"Cannot connect to device: ({ex.Message}).");
-                return null;
-            }
+    private async Task<AnalyzerDriverBase?> BeginSerial(string port)
+    {
+        try {
+            return new LogicAnalyzerDriver(port);
         }
-
-        private async Task<AnalyzerDriverBase?> BeginNetwork()
-        {
-            try
-            {
-                NetworkDialog dlg = new NetworkDialog();
-                if (!await dlg.ShowDialog<bool>(this))
-                    return null;
-
-                return new LogicAnalyzerDriver(dlg.Address + ":" + dlg.Port);
-            }
-            catch (Exception ex)
-            {
-                await this.ShowError("Error", $"Cannot connect to device: ({ex.Message}).");
-                return null;
-            }
+        catch (Exception ex) {
+            await this.ShowError("Error", $"Cannot connect to device: ({ex.Message}).");
+            return null;
         }
+    }
 
-        private async Task<AnalyzerDriverBase?> BeginAutodetect()
-        {
-            var detected = DeviceDetector.Detect();
+    private async Task<AnalyzerDriverBase?> BeginMultidevice()
+    {
+        try {
+            var dlg = new MultiConnectDialog();
 
-            if (detected.Length == 0)
-            {
+            if (!await dlg.ShowDialog<bool>(this) || dlg.ConnectionStrings == null)
+                return null;
+
+            return new MultiAnalyzerDriver(dlg.ConnectionStrings);
+        }
+        catch (Exception ex) {
+            await this.ShowError("Error", $"Cannot connect to device: ({ex.Message}).");
+            return null;
+        }
+    }
+
+    private async Task<AnalyzerDriverBase?> BeginNetwork()
+    {
+        try {
+            var dlg = new NetworkDialog();
+            if (!await dlg.ShowDialog<bool>(this))
+                return null;
+
+            return new LogicAnalyzerDriver(dlg.Address + ":" + dlg.Port);
+        }
+        catch (Exception ex) {
+            await this.ShowError("Error", $"Cannot connect to device: ({ex.Message}).");
+            return null;
+        }
+    }
+
+    private async Task<AnalyzerDriverBase?> BeginAutodetect()
+    {
+        var detected = DeviceDetector.Detect();
+
+        switch (detected.Length) {
+            case 0:
                 await this.ShowError("Error", "No devices detected.");
                 return null;
-            }
 
-            if (detected.Length > 0)
-            {
-                if (detected.Length == 1)
-                {
+            case > 0: {
+                if (detected.Length == 1) {
                     return new LogicAnalyzerDriver(detected[0].PortName);
                 }
-                else
-                {
-                    KnownDevice? knownDevice = GetKnownDevice(detected);
+                else {
+                    var knownDevice = GetKnownDevice(detected);
 
-                    if (knownDevice != null)
-                    {
-                        currentKnownDevice = knownDevice;
+                    if (knownDevice != null) {
+                        currentKnownDevice  = knownDevice;
                         lblForget.IsVisible = true;
                         return new MultiAnalyzerDriver(detected
-                            .OrderBy(d => knownDevice.Entries.First(e => e.SerialNumber == d.SerialNumber).Order)
-                            .Select(d => d.PortName)
-                            .ToArray());
+                                                       .OrderBy(d => knownDevice.Entries
+                                                                    .First(e => e.SerialNumber == d.SerialNumber).Order)
+                                                       .Select(d => d.PortName)
+                                                       .ToArray());
                     }
-                    else
-                    {
-
-                        if (await this.ShowConfirm("Multiple devices", "A new set of analyzers has been detected, do you want to register them as a multianalizer?"))
-                        {
-                            var dlg = new MultiComposeDialog();
-                            dlg.Devices = detected;
+                    else {
+                        if (await this.ShowConfirm("Multiple devices",
+                                                   "A new set of analyzers has been detected, do you want to register them as a multianalizer?")) {
+                            var dlg = new MultiComposeDialog {
+                                                                 Devices = detected
+                                                             };
                             var result = await dlg.ShowDialog<bool?>(this);
 
-                            if (result == true && dlg.ComposedDevice != null)
-                            {
+                            if (result == true && dlg.ComposedDevice != null) {
                                 var cdev = dlg.ComposedDevice;
                                 StoreKnownDevice(cdev);
-                                currentKnownDevice = cdev;
+                                currentKnownDevice  = cdev;
                                 lblForget.IsVisible = true;
                                 return new MultiAnalyzerDriver(detected
-                                    .OrderBy(d => dlg.ComposedDevice.Entries.First(e => e.SerialNumber == d.SerialNumber).Order)
-                                    .Select(d => d.PortName)
-                                    .ToArray());
-
+                                                               .OrderBy(d => dlg.ComposedDevice.Entries
+                                                                            .First(e => e.SerialNumber ==
+                                                                                d.SerialNumber).Order)
+                                                               .Select(d => d.PortName)
+                                                               .ToArray());
                             }
-                            else
+                            else {
                                 return null;
+                            }
                         }
-                        else
+                        else {
                             return null;
+                        }
                     }
                 }
             }
-            else
-            {
+            default:
                 await this.ShowInfo("No device", "No devices detected, try to select the device manually.");
                 return null;
-            }
+        }
+    }
+
+    private void StoreKnownDevice(KnownDevice cdev)
+    {
+        knownDevices.Add(cdev);
+        AppSettingsManager.PersistSettings("knownDevices.json", knownDevices);
+    }
+
+    private KnownDevice? GetKnownDevice(DetectedDevice[] detected)
+    {
+        var device = knownDevices.FirstOrDefault(d => d.Entries.Length == detected.Length &&
+                                                      d.Entries.All(e =>
+                                                                        detected.Any(dd => dd.SerialNumber ==
+                                                                            e.SerialNumber)));
+
+        return device;
+    }
+
+    private void GetPowerStatus()
+    {
+        if (driver is not { IsNetwork: true }) {
+            pnlPower.IsVisible = false;
+            return;
         }
 
-        private void StoreKnownDevice(KnownDevice cdev)
-        {
-            knownDevices.Add(cdev);
-            AppSettingsManager.PersistSettings("knownDevices.json", knownDevices);
+        if (driver.IsCapturing)
+            return;
+
+        var powerStatus = driver.GetVoltageStatus();
+
+        if (string.IsNullOrWhiteSpace(powerStatus) || powerStatus == "UNSUPPORTED") {
+            pnlPower.IsVisible = false;
+            return;
         }
 
-        private KnownDevice? GetKnownDevice(DetectedDevice[] detected)
-        {
-            var device = knownDevices.FirstOrDefault(d => d.Entries.Length == detected.Length && 
-            d.Entries.All(e => 
-            detected.Any(dd => dd.SerialNumber == e.SerialNumber)));
+        var parts = powerStatus.Split("_");
 
-            return device;
+        if (parts.Length != 2) return;
+        lblVoltage.Text = parts[0];
+
+        using var str = AssetLoader.Open(new Uri(parts[1] == "1"
+                                                     ? "avares://LogicAnalyzer/Assets/plug.png"
+                                                     : "avares://LogicAnalyzer/Assets/battery.png"));
+        var bmp    = new Bitmap(str);
+        var oldSrc = imgPowerSource.Source;
+        imgPowerSource.Source = bmp;
+        pnlPower.IsVisible    = true;
+        if (oldSrc is IDisposable disposable)
+            disposable.Dispose();
+    }
+
+    private void btnRefresh_Click(object? sender, RoutedEventArgs e)
+    {
+        RefreshPorts();
+    }
+
+    private void RefreshPorts()
+    {
+        var devices = DeviceDetector.Detect();
+        var ports   = SerialPort.GetPortNames().ToList();
+
+        var portItems = new List<PortItem>();
+
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows) || RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+            portItems.Add(new PortItem { Port = "Autodetect", Icon = "" });
+
+        foreach (var port in ports) {
+            var device = devices.FirstOrDefault(d => d.PortName.ToLower() == port.ToLower());
+
+            if (device != null)
+                portItems.Add(new PortItem { Port = port, SerialNumber = device.SerialNumber, Icon = "" });
+            else
+                portItems.Add(new PortItem { Port = port, Icon = "" });
         }
 
-        void GetPowerStatus()
-        {
-            if (driver == null || !driver.IsNetwork)
-            {
-                pnlPower.IsVisible = false;
+        portItems.Add(new PortItem { Port = "Network", Icon     = "" });
+        portItems.Add(new PortItem { Port = "Multidevice", Icon = "" });
+
+        ddPorts.ItemsSource = null;
+        ddPorts.ItemsSource = portItems.ToArray();
+    }
+
+    private async void btnRepeat_Click(object? sender, RoutedEventArgs e)
+    {
+        if (session == null) {
+            await this.ShowError("Error", "No capture to repeat");
+            return;
+        }
+
+        //preserveSamples = true;
+        await BeginCapture();
+    }
+
+    private async void btnCapture_Click(object? sender, RoutedEventArgs e)
+    {
+        if (driver == null)
+            return;
+
+        var dialog = new CaptureDialog();
+
+        dialog.Initialize(driver);
+
+        if (!await dialog.ShowDialog<bool>(this))
+            return;
+
+        session = dialog.SelectedSettings;
+        //preserveSamples = false;
+
+        tmrPower.Change(Timeout.Infinite, Timeout.Infinite);
+
+        try {
+            if (!await BeginCapture())
                 return;
-            }
 
-            if(driver.IsCapturing)
-                return;
+            var settingsFile = $"cpSettings{driver.DriverType}.json";
+            var settings     = session.Clone();
 
-            var powerStatus = driver.GetVoltageStatus();
+            foreach (var channel in settings.CaptureChannels)
+                channel.Samples = null;
 
-            if (string.IsNullOrWhiteSpace(powerStatus) || powerStatus == "UNSUPPORTED")
-            {
-                pnlPower.IsVisible = false;
-                return;
-            }
-
-            string[] parts = powerStatus.Split("_");
-
-            if(parts.Length == 2 ) 
-            {
-                lblVoltage.Text = parts[0];
-
-                using var str = AssetLoader.Open(new Uri(parts[1] == "1" ? "avares://LogicAnalyzer/Assets/plug.png" : "avares://LogicAnalyzer/Assets/battery.png"));
-                Bitmap bmp = new Bitmap(str);
-                var oldSrc = imgPowerSource.Source;
-                imgPowerSource.Source = bmp;
-                pnlPower.IsVisible = true;
-                if (oldSrc is IDisposable)
-                    ((IDisposable)oldSrc).Dispose();
-            }
-                    
+            AppSettingsManager.PersistSettings(settingsFile, settings);
         }
-        
-        private void btnRefresh_Click(object? sender, RoutedEventArgs e)
-        {
-            RefreshPorts();
+        finally {
+            tmrPower.Change(30000, Timeout.Infinite);
         }
+    }
 
-        void RefreshPorts()
-        {
+    private void btnAbort_Click(object? sender, RoutedEventArgs e)
+    {
+        driver?.StopCapture();
+        btnCapture.IsEnabled   = true;
+        btnRepeat.IsEnabled    = true;
+        btnOpenClose.IsEnabled = true;
+        btnAbort.IsEnabled     = false;
+    }
 
-            var devices = DeviceDetector.Detect();
-            var ports = SerialPort.GetPortNames().ToList();
+    private async Task<bool> BeginCapture()
+    {
+        if (driver == null)
+            return false;
 
-            List<PortItem> portItems = new List<PortItem>();
+        var error = driver.StartCapture(session);
 
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows) || RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
-                portItems.Add(new PortItem { Port = "Autodetect", Icon = "" });
-
-            foreach (var port in ports)
-            {
-                var device = devices.FirstOrDefault(d => d.PortName.ToLower() == port.ToLower());
-
-                if (device != null)
-                    portItems.Add(new PortItem { Port = port, SerialNumber = device.SerialNumber, Icon = "" });
-                else
-                    portItems.Add(new PortItem { Port = port, Icon = "" });
-            }
-
-            portItems.Add(new PortItem { Port = "Network", Icon = "" });
-            portItems.Add(new PortItem { Port = "Multidevice", Icon = "" });
-
-            ddPorts.ItemsSource = null;
-            ddPorts.ItemsSource = portItems.ToArray();
-
-            
+        if (error != CaptureError.None) {
+            await ShowError(error);
+            return false;
         }
 
-        private async void btnRepeat_Click(object? sender, RoutedEventArgs e)
-        {
-            if (session == null)
-            {
-                await this.ShowError("Error", "No capture to repeat");
+        btnCapture.IsEnabled   = false;
+        btnRepeat.IsEnabled    = false;
+        btnOpenClose.IsEnabled = false;
+        btnAbort.IsEnabled     = true;
+        mnuSettings.IsEnabled  = false;
+        return true;
+    }
+
+    private async Task ShowError(CaptureError error)
+    {
+        switch (error) {
+            case CaptureError.Busy:
+                await this.ShowError("Error", "Device is busy, stop the capture before starting a new one.");
                 return;
-            }
-            //preserveSamples = true;
-            await BeginCapture();
+            case CaptureError.BadParams:
+                await this.ShowError("Error",
+                                     "Specified parameters are incorrect. Check the documentation in the repository to validate them.");
+                return;
+            case CaptureError.HardwareError:
+                await this.ShowError("Error",
+                                     "Device reported error starting capture. Restart the device and try again.");
+                return;
+            case CaptureError.UnexpectedError:
+                await this.ShowError("Error",
+                                     "Unexpected error, restart the application and the device and try again.");
+                return;
         }
+    }
 
-        private async void btnCapture_Click(object? sender, RoutedEventArgs e)
-        {
-            if (driver == null)
-                return;
+    private void ScrSamplePos_PointerLeave(object? sender, PointerEventArgs e)
+    {
+        tmrHideSamples.Change(2000, Timeout.Infinite);
+    }
 
-            var dialog = new CaptureDialog();
-            
-            dialog.Initialize(driver);
+    private void ScrSamplePos_PointerEnter(object? sender, PointerEventArgs e)
+    {
+        tmrHideSamples.Change(Timeout.Infinite, Timeout.Infinite);
+        samplePreviewer.IsVisible = true;
+    }
 
-            if (!await dialog.ShowDialog<bool>(this))
-                return;
+    private void scrSamplePos_ValueChanged(object? sender, ScrollEventArgs e)
+    {
+        updateSampleDisplays();
+    }
 
-            session = dialog.SelectedSettings;
-            //preserveSamples = false;
-            
-            tmrPower.Change(Timeout.Infinite, Timeout.Infinite);
+    private void tkInScreen_ValueChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        updateSampleDisplays();
+    }
 
-            try
+    private void btnJmpTrigger_Click(object? sender, RoutedEventArgs e)
+    {
+        if (session?.CaptureChannels != null && session != null)
+            updateSamplesInDisplay((int)Math.Max(session.PreTriggerSamples - tkInScreen.Value / 10, 0),
+                                   (int)tkInScreen.Value);
+    }
+
+    private async void mnuSave_Click(object? sender, RoutedEventArgs e)
+    {
+        try {
+            var sf = new SaveFileDialog();
             {
-                if(!await BeginCapture())
+                sf.Filters.Add(new FileDialogFilter
+                               { Name = "Logic analyzer captures", Extensions = new List<string> { "lac" } });
+                var file = await sf.ShowAsync(this);
+
+                if (string.IsNullOrWhiteSpace(file))
                     return;
 
-                var settingsFile = $"cpSettings{driver.DriverType}.json";
-                var settings = session.Clone();
-                
-                foreach(var channel in settings.CaptureChannels)
-                    channel.Samples = null;
+                var sets = session.Clone();
+                sets.PreTriggerSamples = sampleViewer.PreSamples;
+                sets.LoopCount         = sampleViewer.Bursts?.Length ?? 0;
 
-                AppSettingsManager.PersistSettings(settingsFile, settings);
+                var ex = new ExportedCapture { Settings = sets, SelectedRegions = sampleViewer.Regions };
 
+                File.WriteAllText(file,
+                                  JsonConvert.SerializeObject(ex, new JsonConverter[]
+                                                                  { new SampleRegion.SampleRegionConverter() }));
             }
-            finally 
-            { 
-                tmrPower.Change(30000, Timeout.Infinite); 
-            }
-
         }
-
-        private void btnAbort_Click(object? sender, RoutedEventArgs e)
-        {
-            driver?.StopCapture();
-            btnCapture.IsEnabled = true;
-            btnRepeat.IsEnabled = true;
-            btnOpenClose.IsEnabled = true;
-            btnAbort.IsEnabled = false;
+        catch (Exception ex) {
+            await this.ShowError("Unhandled exception", $"{ex.Message} - {ex.StackTrace}");
         }
+    }
 
-        private async Task<bool> BeginCapture()
-        {
-            if (driver == null)
-                return false;
-
-            var error = driver.StartCapture(session);
-
-            if (error != CaptureError.None)
+    private async void mnuOpen_Click(object? sender, RoutedEventArgs e)
+    {
+        try {
+            var sf = new OpenFileDialog();
             {
-                await ShowError(error);
-                return false;
-            }
+                sf.Filters.Add(new FileDialogFilter
+                               { Name = "Logic analyzer captures", Extensions = new List<string> { "lac" } });
 
-            btnCapture.IsEnabled = false;
-            btnRepeat.IsEnabled = false;
-            btnOpenClose.IsEnabled = false;
-            btnAbort.IsEnabled = true;
-            mnuSettings.IsEnabled = false;
-            return true;
-        }
+                var file = (await sf.ShowAsync(this))?.FirstOrDefault();
 
-        private async Task ShowError(CaptureError error)
-        {
-            switch (error)
-            {
-                case CaptureError.Busy:
-                    await this.ShowError("Error", "Device is busy, stop the capture before starting a new one.");
+                if (string.IsNullOrWhiteSpace(file))
                     return;
-                case CaptureError.BadParams:
-                    await this.ShowError("Error", "Specified parameters are incorrect. Check the documentation in the repository to validate them.");
-                    return;
-                case CaptureError.HardwareError:
-                    await this.ShowError("Error", "Device reported error starting capture. Restart the device and try again.");
-                    return;
-                case CaptureError.UnexpectedError:
-                    await this.ShowError("Error", "Unexpected error, restart the application and the device and try again.");
-                    return;
-            }
-        }
-        private void ScrSamplePos_PointerLeave(object? sender, Avalonia.Input.PointerEventArgs e)
-        {
-            tmrHideSamples.Change(2000, Timeout.Infinite);
-        }
-        private void ScrSamplePos_PointerEnter(object? sender, Avalonia.Input.PointerEventArgs e)
-        {
-            tmrHideSamples.Change(Timeout.Infinite, Timeout.Infinite);
-            samplePreviewer.IsVisible = true;
-        }
-        private void scrSamplePos_ValueChanged(object? sender, ScrollEventArgs e)
-        {
-            updateSampleDisplays();
-        }
 
-        private void tkInScreen_ValueChanged(object? sender, Avalonia.AvaloniaPropertyChangedEventArgs e)
-        {
-            updateSampleDisplays();
-
-        }
-
-        private void btnJmpTrigger_Click(object? sender, RoutedEventArgs e)
-        {
-            if (session?.CaptureChannels != null && session != null)
-                updateSamplesInDisplay((int)Math.Max(session.PreTriggerSamples - (tkInScreen.Value / 10), 0), (int)tkInScreen.Value);
-        }
-
-        private async void mnuSave_Click(object? sender, RoutedEventArgs e)
-        {
-            try
-            {
-                var sf = new SaveFileDialog();
-                {
-                    sf.Filters.Add(new FileDialogFilter { Name = "Logic analyzer captures", Extensions = new System.Collections.Generic.List<string> { "lac" } });
-                    var file = await sf.ShowAsync(this);
-
-                    if (string.IsNullOrWhiteSpace(file))
-                        return;
-
-                    var sets = session.Clone();
-                    sets.PreTriggerSamples = sampleViewer.PreSamples;
-                    sets.LoopCount = sampleViewer.Bursts?.Length ?? 0;
-
-                    ExportedCapture ex = new ExportedCapture { Settings = sets, SelectedRegions = sampleViewer.Regions };
-
-                    File.WriteAllText(file, JsonConvert.SerializeObject(ex, new JsonConverter[] { new SampleRegion.SampleRegionConverter() }));
+                ExportedCapture? ex = null;
+                try {
+                    ex = JsonConvert.DeserializeObject<ExportedCapture>(File.ReadAllText(file),
+                                                                        new JsonConverter[]
+                                                                        { new SampleRegion.SampleRegionConverter() });
                 }
-            }
-            catch (Exception ex)
-            {
-                await this.ShowError("Unhandled exception", $"{ex.Message} - {ex.StackTrace}");
-            }
-        }
-
-        private async void mnuOpen_Click(object? sender, RoutedEventArgs e)
-        {
-            try
-            {
-                var sf = new OpenFileDialog();
-                {
-                    sf.Filters.Add(new FileDialogFilter { Name = "Logic analyzer captures", Extensions = new System.Collections.Generic.List<string> { "lac" } });
-
-                    var file = (await sf.ShowAsync(this))?.FirstOrDefault();
-
-                    if (string.IsNullOrWhiteSpace(file))
-                        return;
-
-                    ExportedCapture? ex = null;
-                    try
-                    {
-                        ex = JsonConvert.DeserializeObject<ExportedCapture>(File.ReadAllText(file), new JsonConverter[] { new SampleRegion.SampleRegionConverter() });
-                    }
-                    catch { }
-
-                    if (ex == null)
-                        return;
-
-                    session = ex.Settings;
-
-                    if (ex.Samples != null)
-                    {
-                        for(int buc = 0; buc < session.CaptureChannels.Length; buc++)
-                            ExtractSamples(session.CaptureChannels[buc], buc, ex.Samples);
-                    }
-
-                    updateChannels();
-
-                    mnuSave.IsEnabled = true;
-                    mnuExport.IsEnabled = true;
-
-                    driver = new EmulatedAnalyzerDriver(5);
-
-                    clearRegions();
-
-                    if (ex.SelectedRegions != null)
-                        addRegions(ex.SelectedRegions);
-
-                    scrSamplePos.Maximum = session.TotalSamples - 1;
-
-                    updateSamplesInDisplay(Math.Max(session.PreTriggerSamples - 10, 0), Math.Min(100, session.TotalSamples / 10));
-
-                    LoadInfo();
+                catch {
                 }
+
+                if (ex == null)
+                    return;
+
+                session = ex.Settings;
+
+                if (ex.Samples != null)
+                    for (var buc = 0; buc < session.CaptureChannels.Length; buc++)
+                        ExtractSamples(session.CaptureChannels[buc], buc, ex.Samples);
+
+                updateChannels();
+
+                mnuSave.IsEnabled   = true;
+                mnuExport.IsEnabled = true;
+
+                driver = new EmulatedAnalyzerDriver(5);
+
+                clearRegions();
+
+                if (ex.SelectedRegions != null)
+                    addRegions(ex.SelectedRegions);
+
+                scrSamplePos.Maximum = session.TotalSamples - 1;
+
+                updateSamplesInDisplay(Math.Max(session.PreTriggerSamples - 10, 0),
+                                       Math.Min(100, session.TotalSamples / 10));
+
+                LoadInfo();
             }
-            catch(Exception ex) 
-            {
-                await this.ShowError("Unhandled exception", $"{ex.Message} - {ex.StackTrace}");
-            }
         }
-
-        void LoadInfo()
-        {
-
-            string triggerType = session.TriggerType.ToString();
-
-            lblFreq.Text = String.Format("{0:n0}", session.Frequency) + " Hz";
-            lblPreSamples.Text = String.Format("{0:n0}", session.PreTriggerSamples);
-            lblPostSamples.Text = String.Format("{0:n0}", session.PostTriggerSamples);
-            lblSamples.Text = String.Format("{0:n0}", session.TotalSamples);
-            lblChannels.Text = session.CaptureChannels.Length.ToString();
-            lblTrigger.Text = $"{triggerType}, channel {session.TriggerChannel + 1}";
-            lblValue.Text = session.TriggerType == 0 ? (session.TriggerInverted ? "Negative" : "Positive") : GenerateStringTrigger(session.TriggerPattern, session.TriggerBitCount);
+        catch (Exception ex) {
+            await this.ShowError("Unhandled exception", $"{ex.Message} - {ex.StackTrace}");
         }
+    }
 
-        private string GenerateStringTrigger(ushort triggerPattern, int bitCount)
-        {
-            string value = "";
-            for(int buc = 0; buc < bitCount; buc++)
-                value += (triggerPattern & (1 << buc)) == 0 ? "0" : "1";
-            return value;
-        }
+    private void LoadInfo()
+    {
+        var triggerType = session.TriggerType.ToString();
 
-        private void sampleMarker_RegionCreated(object? sender, RegionEventArgs e)
-        {
-            if (e.Region == null)
-                return;
+        lblFreq.Text        = string.Format("{0:n0}", session.Frequency) + " Hz";
+        lblPreSamples.Text  = string.Format("{0:n0}", session.PreTriggerSamples);
+        lblPostSamples.Text = string.Format("{0:n0}", session.PostTriggerSamples);
+        lblSamples.Text     = string.Format("{0:n0}", session.TotalSamples);
+        lblChannels.Text    = session.CaptureChannels.Length.ToString();
+        lblTrigger.Text     = $"{triggerType}, channel {session.TriggerChannel + 1}";
+        lblValue.Text = session.TriggerType == 0
+                            ? session.TriggerInverted ? "Negative" : "Positive"
+                            : GenerateStringTrigger(session.TriggerPattern, session.TriggerBitCount);
+    }
 
-            addRegion(e.Region);
-        }
+    private string GenerateStringTrigger(ushort triggerPattern, int bitCount)
+    {
+        var value = "";
+        for (var buc = 0; buc < bitCount; buc++)
+            value += (triggerPattern & (1 << buc)) == 0 ? "0" : "1";
+        return value;
+    }
 
-        private void sampleMarker_RegionDeleted(object? sender, RegionEventArgs e)
-        {
-            if (e.Region == null)
-                return;
+    private void sampleMarker_RegionCreated(object? sender, RegionEventArgs e)
+    {
+        if (e.Region == null)
+            return;
 
-            removeRegion(e.Region);
-        }
+        addRegion(e.Region);
+    }
 
-        private void updateUserMarkers(int? Position)
-        {
-            foreach (var display in markerDisplays)
-                display.SetUserMarker(Position);
-        }
+    private void sampleMarker_RegionDeleted(object? sender, RegionEventArgs e)
+    {
+        if (e.Region == null)
+            return;
 
-        private void addRegions(IEnumerable<SampleRegion> regions)
-        {
-            foreach (var display in regionDisplays)
-                display.AddRegions(regions);
-        }
+        removeRegion(e.Region);
+    }
 
-        private void clearRegions()
-        {
-            foreach (var display in regionDisplays)
-                display.ClearRegions();
-        }
+    private void updateUserMarkers(int? Position)
+    {
+        foreach (var display in markerDisplays)
+            display.SetUserMarker(Position);
+    }
 
-        private void addRegion(SampleRegion region)
-        {
-            foreach (var display in regionDisplays)
-                display.AddRegion(region);
-        }
+    private void addRegions(IEnumerable<SampleRegion> regions)
+    {
+        foreach (var display in regionDisplays)
+            display.AddRegions(regions);
+    }
 
-        private void removeRegion(SampleRegion region)
-        {
-            foreach (var display in regionDisplays)
-                display.RemoveRegion(region);
-        }
+    private void clearRegions()
+    {
+        foreach (var display in regionDisplays)
+            display.ClearRegions();
+    }
 
-        private void updateSamplesInDisplay(int FirstSample, int VisibleSamples)
-        {
-            scrSamplePos.Value = FirstSample;
-            tkInScreen.Value = VisibleSamples;
-            updateSampleDisplays();
-        }
-        private void updateSampleDisplays()
-        {
-            foreach (var display in sampleDisplays)
-                display.UpdateVisibleSamples((int)scrSamplePos.Value, (int)tkInScreen.Value);
-        }
+    private void addRegion(SampleRegion region)
+    {
+        foreach (var display in regionDisplays)
+            display.AddRegion(region);
+    }
 
-        private void updateChannels()
-        {
-            sampleViewer.BeginUpdate();
-            sampleViewer.PreSamples = session.PreTriggerSamples;
-            sampleViewer.SetChannels(session.CaptureChannels, session.Frequency);
-            sampleViewer.EndUpdate();
+    private void removeRegion(SampleRegion region)
+    {
+        foreach (var display in regionDisplays)
+            display.RemoveRegion(region);
+    }
 
-            samplePreviewer.UpdateSamples(session.CaptureChannels, session.TotalSamples);
-            samplePreviewer.ViewPosition = sampleViewer.FirstSample;
+    private void updateSamplesInDisplay(int FirstSample, int VisibleSamples)
+    {
+        scrSamplePos.Value = FirstSample;
+        tkInScreen.Value   = VisibleSamples;
+        updateSampleDisplays();
+    }
 
-            channelViewer.Channels = session.CaptureChannels;
+    private void updateSampleDisplays()
+    {
+        foreach (var display in sampleDisplays)
+            display.UpdateVisibleSamples((int)scrSamplePos.Value, (int)tkInScreen.Value);
+    }
 
-            sgManager.SetChannels(session.Frequency, session.CaptureChannels);
-        }
+    private void updateChannels()
+    {
+        sampleViewer.BeginUpdate();
+        sampleViewer.PreSamples = session.PreTriggerSamples;
+        sampleViewer.SetChannels(session.CaptureChannels, session.Frequency);
+        sampleViewer.EndUpdate();
 
-        class PortItem
-        {
-            public string? Icon { get; set; }
-            public required string Port { get; set; }
-            public string? SerialNumber { get; set; }
-        }
+        samplePreviewer.UpdateSamples(session.CaptureChannels, session.TotalSamples);
+        samplePreviewer.ViewPosition = sampleViewer.FirstSample;
+
+        channelViewer.Channels = session.CaptureChannels;
+
+        sgManager.SetChannels(session.Frequency, session.CaptureChannels);
+    }
+
+    private class PortItem
+    {
+        public          string? Icon         { get; set; }
+        public required string  Port         { get; set; }
+        public          string? SerialNumber { get; set; }
     }
 }

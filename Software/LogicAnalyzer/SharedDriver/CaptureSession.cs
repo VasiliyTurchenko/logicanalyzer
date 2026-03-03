@@ -12,13 +12,7 @@ namespace SharedDriver
         public int Frequency { get; set; }
         public int PreTriggerSamples { get; set; }
         public int PostTriggerSamples { get; set; }
-        public int TotalSamples
-        {
-            get
-            {
-                return PostTriggerSamples * (LoopCount + 1) + PreTriggerSamples;
-            }
-        }
+        public int TotalSamples => PostTriggerSamples * (LoopCount + 1) + PreTriggerSamples;
         public int LoopCount { get; set; }
         public bool MeasureBursts { get; set; }
         public AnalyzerChannel[] CaptureChannels { get; set; } = [];

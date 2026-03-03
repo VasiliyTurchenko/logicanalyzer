@@ -10,7 +10,7 @@ namespace LogicAnalyzer.Dialogs
 {
     public partial class NetworkDialog : Window
     {
-        static Regex regAddress = new Regex("([0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+)");
+        static Regex regAddress = new Regex(@"([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)");
         public string Address { get; private set; }
         public ushort Port { get; private set; }
         public NetworkDialog()
@@ -39,7 +39,7 @@ namespace LogicAnalyzer.Dialogs
 
         private async void BtnAccept_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         {
-            if (!regAddress.IsMatch(txtAddress.Text))
+            if (txtAddress.Text != null && !regAddress.IsMatch(txtAddress.Text))
             {
                 await this.ShowError("Invalid address", "The specified address is not in the correct format.");
                 return;

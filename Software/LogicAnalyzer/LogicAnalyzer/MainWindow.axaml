@@ -21,6 +21,8 @@
       <MenuItem Header="Network settings" IsEnabled="False" Name="mnuSettings">
         <MenuItem Header="Update network settings" Name="mnuNetSettings"></MenuItem>
       </MenuItem>
+      <MenuItem Header="Voltage settings" IsEnabled="True" Name="mnuVoltSettings">
+      </MenuItem>
       <MenuItem Header="Help">
         <MenuItem Header="Online documentation" Name="mnuDocs" />
         <Separator/>

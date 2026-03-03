@@ -1,110 +1,122 @@
+/** @file LogicAnalyzer_Structs.h
+ *  @brief
+*/
 
 #ifndef __ANALYZER_STRUCTS__
-    #define __ANALYZER_STRUCTS__
+#define __ANALYZER_STRUCTS__
 
-    #include "pico/stdlib.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
 
+#include "LogicAnalyzer_Board_Settings.h"
 
-    //Capture request issued by the host computer
-    typedef struct _CAPTURE_REQUEST
-    {
-        //Indicates tthe trigger type: 0 = edge, 1 = pattern (complex), 2 = pattern (fast)
-        uint8_t triggerType;
-        //Trigger channel (or base channel for pattern trigger)
-        uint8_t trigger;
-        
-        //Union of the trigger characteristics (inverted or pin count)
-        union
-        {
-            uint8_t inverted;
-            uint8_t count;
-        };
+//Capture request issued by the host computer
+typedef struct _CAPTURE_REQUEST {
+    //Indicates tthe trigger type: 0 = edge, 1 = pattern (complex), 2 = pattern (fast)
+    uint8_t triggerType;
+    //Trigger channel (or base channel for pattern trigger)
+    uint8_t trigger;
 
-        //Trigger value of the pattern trigger
-        uint16_t triggerValue;
-        //Channels to capture
-        uint8_t channels[24];
-        //Channel count
-        uint8_t channelCount;
-        //Sampling frequency
-        uint32_t frequency;
-        //Number of samples stored before the trigger
-        uint32_t preSamples;
-        //Number of samples stored after the trigger
-        uint32_t postSamples;
-        //Number of capture loops
-        uint8_t loopCount;
-        //Measure burst times
-        uint8_t measure;
-        //Capture mode (0 = 8 channel, 1 = 16 channel, 2 = 24 channel)
-        uint8_t captureMode;
+    //Union of the trigger characteristics (inverted or pin count)
+    union {
+        uint8_t inverted;
+        uint8_t count;
+    };
 
-    }CAPTURE_REQUEST;
+    //Trigger value of the pattern trigger
+    uint16_t triggerValue;
+    //Channels to capture
+    uint8_t channels[24];
+    //Channel count
+    uint8_t channelCount;
+    //Sampling frequency
+    uint32_t frequency;
+    //Number of samples stored before the trigger
+    uint32_t preSamples;
+    //Number of samples stored after the trigger
+    uint32_t postSamples;
+    //Number of capture loops
+    uint8_t loopCount;
+    //Measure burst times
+    uint8_t measure;
+    //Capture mode (0 = 8 channel, 1 = 16 channel, 2 = 24 channel)
+    uint8_t captureMode;
+#ifdef EXT_DAC
+    uint32_t voltages[4];
+#endif
 
-    #ifdef USE_CYGW_WIFI
+} CAPTURE_REQUEST;
 
-        typedef struct _WIFI_SETTINGS
-        {
-            char apName[33];
-            char passwd[64];
-            char ipAddress[16];
-            uint16_t port;
-            uint16_t checksum;
+#ifdef EXT_DAC
+// always packed
+typedef struct volt_setup_tag {
+    uint32_t vals[5];
+} volt_setup_t;
+#endif
 
-        } WIFI_SETTINGS;
+#ifdef USE_CYGW_WIFI
 
-        typedef struct _WIFI_SETTINGS_REQUEST
-        {
-            char apName[33];
-            char passwd[64];
-            char ipAddress[16];
-            uint16_t port;
+typedef struct _WIFI_SETTINGS {
+    char     apName[33];
+    char     passwd[64];
+    char     ipAddress[16];
+    uint16_t port;
+    uint16_t checksum;
 
-        } WIFI_SETTINGS_REQUEST;
+} WIFI_SETTINGS;
 
-        typedef enum
-        {
-            CYW_READY,
-            CONNECTED,
-            DISCONNECTED,
-            DATA_RECEIVED,
-            POWER_STATUS_DATA
+typedef struct _WIFI_SETTINGS_REQUEST {
+    char     apName[33];
+    char     passwd[64];
+    char     ipAddress[16];
+    uint16_t port;
 
-        } WIFI_EVENT;
+} WIFI_SETTINGS_REQUEST;
 
-        typedef enum
-        {
-            LED_ON,
-            LED_OFF,
-            CONFIG_RECEIVED,
-            SEND_DATA,
-            GET_POWER_STATUS
+typedef enum {
+    CYW_READY,
+    CONNECTED,
+    DISCONNECTED,
+    DATA_RECEIVED,
+    POWER_STATUS_DATA
 
-        } FRONTEND_EVENT;
+} WIFI_EVENT;
 
-        typedef struct _EVENT_FROM_WIFI
-        {
-            WIFI_EVENT event;
-            char data[128];
-            uint8_t dataLength;
+typedef enum {
+    LED_ON,
+    LED_OFF,
+    CONFIG_RECEIVED,
+    SEND_DATA,
+    GET_POWER_STATUS
 
-        } EVENT_FROM_WIFI;
+} FRONTEND_EVENT;
 
-        typedef struct _EVENT_FROM_FRONTEND
-        {
-            FRONTEND_EVENT event;
-            char data[32];
-            uint8_t dataLength;
+typedef struct _EVENT_FROM_WIFI {
+    WIFI_EVENT event;
+    char       data[128];
+    uint8_t    dataLength;
 
-        } EVENT_FROM_FRONTEND;
+} EVENT_FROM_WIFI;
 
-        typedef struct _POWER_STATUS
-        {
-            float vsysVoltage;
-            bool vbusConnected;
+typedef struct _EVENT_FROM_FRONTEND {
+    FRONTEND_EVENT event;
+    char           data[32];
+    uint8_t        dataLength;
 
-        } POWER_STATUS;
+} EVENT_FROM_FRONTEND;
 
-    #endif
+typedef struct _POWER_STATUS {
+    float vsysVoltage;
+    bool  vbusConnected;
+
+} POWER_STATUS;
 
 #endif
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
+/************************************** End of the file *******************************************/

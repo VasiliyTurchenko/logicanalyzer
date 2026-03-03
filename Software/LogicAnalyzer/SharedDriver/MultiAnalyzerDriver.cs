@@ -28,27 +28,20 @@ namespace SharedDriver
          */
 
         #region Properties
-        public override bool IsCapturing { get { return capturing; } }
-        public override bool IsNetwork { get { return false; } }
-        public override string? DeviceVersion { get { return version; } }
+        public override bool IsCapturing => capturing;
+        public override bool IsNetwork => false;
+        public override string? DeviceVersion => version;
         public override int ChannelCount { get { return connectedDevices.Min(d => d.ChannelCount) * connectedDevices.Length; } }
         public override int MaxFrequency { get { return connectedDevices.Min(d => d.MaxFrequency); } }
         public override int MinFrequency { get { return connectedDevices.Max(d => d.MinFrequency); } }
         public override int BufferSize { get { return connectedDevices.Min(d => d.BufferSize); } }
-        public override int BlastFrequency
-        {
-            get
-            {
-                return 0;
-            }
-        }
-        public override AnalyzerDriverType DriverType
-        {
-            get
-            {
-                return AnalyzerDriverType.Multi;
-            }
-        }
+
+        public override uint[] Voltages { get; set; } = [];  // updated from the hardware response
+
+        public override int BlastFrequency => 0;
+
+        public override AnalyzerDriverType DriverType => AnalyzerDriverType.Multi;
+
         #endregion
 
         #region Events
@@ -58,15 +51,15 @@ namespace SharedDriver
         #region Variables
 
         //Multidevice variables
-        LogicAnalyzerDriver[] connectedDevices;
-        deviceCapture[]? tempCapture;
-        CaptureSession? sourceSession;
+        public readonly LogicAnalyzerDriver[] connectedDevices;
+        private DeviceCapture[]? tempCapture;
+        private CaptureSession? sourceSession;
 
-        object locker = new object();
+        private readonly object locker = new object();
 
         //General data
-        bool capturing = false;
-        string? version;
+        private bool capturing = false;
+        private readonly string? version;
 
         //Optional callback
         private Action<CaptureEventArgs>? currentCaptureHandler;
@@ -77,7 +70,7 @@ namespace SharedDriver
             if (ConnectionStrings == null || ConnectionStrings.Length < 2 || ConnectionStrings.Length > 5)
                 throw new ArgumentOutOfRangeException(nameof(ConnectionStrings), $"Invalid devices specified, 2 to 5 connection strings must be provided");
 
-            int pos = 0;
+            var pos = 0;
             connectedDevices = new LogicAnalyzerDriver[ConnectionStrings.Length];
 
             try
@@ -88,17 +81,14 @@ namespace SharedDriver
                 }
                 foreach (var dev in connectedDevices)
                     dev.CaptureCompleted += Dev_CaptureCompleted;
-
-
             }
             catch (Exception ex)
             {
-                for (int buc = 0; buc < connectedDevices.Length; buc++)
+                foreach (var t in connectedDevices)
                 {
-                    if (connectedDevices[buc] != null)
-                        connectedDevices[buc].Dispose();
+                    if (t != null)
+                        t.Dispose();
                 }
-
                 throw new DeviceConnectionException($"Error connecting to device {ConnectionStrings[pos]}.", ex);
             }
 
@@ -106,9 +96,7 @@ namespace SharedDriver
 
             foreach (var device in connectedDevices)
             {
-
                 var devVer = VersionValidator.GetVersion(device.DeviceVersion);
-
                 if (!devVer.IsValid)
                 {
                     Dispose();
@@ -116,22 +104,50 @@ namespace SharedDriver
                 }
 
                 if (masterVersion == null)
-                    masterVersion = devVer;
-                else
                 {
-                    if (masterVersion.Major != devVer.Major || masterVersion.Minor != devVer.Minor)
-                    {
-                        Dispose();
-                        throw new DeviceConnectionException($"Different device versions found. Master version: V{masterVersion.Major}_{masterVersion.Minor}, device {ConnectionStrings[(int)device.Tag]} version: V{devVer.Major}_{devVer.Minor}.");
-                    }
+                    masterVersion = devVer;
+                } else
+                {
+                    if (masterVersion.Major == devVer.Major && masterVersion.Minor == devVer.Minor) continue;
+                    Dispose();
+                    throw new DeviceConnectionException($"Different device versions found. Master version: V{masterVersion.Major}_{masterVersion.Minor}, device {ConnectionStrings[(int)device.Tag]} version: V{devVer.Major}_{devVer.Minor}.");
                 }
             }
-
             if (masterVersion == null)
                 throw new DeviceConnectionException("No devices found.");
-
             version = $"MULTI_ANALYZER_{masterVersion.Major}_{masterVersion.Minor}";
         }
+
+        #region Voltage settings
+        public override CaptureError SetVoltages(List<uint> voltages)
+        {
+            try
+            {
+                if (voltages.Count != connectedDevices.Length * 4) {
+                    return CaptureError.BadParams;
+                }
+
+                if (capturing ) {
+                    return CaptureError.Busy;
+                }
+
+                var i = 0;
+                foreach (var dev in connectedDevices) {
+                    var result = dev.SetVoltages(voltages.GetRange(i, i+4));
+                    if (result != CaptureError.None) return result;
+                    i = i + 4;
+                    continue;
+                }
+                return CaptureError.None;
+            }
+            catch { return CaptureError.HardwareError; }
+        }
+
+        public override CaptureError SetVoltages()
+        {
+            return SetVoltages(this.Voltages.ToList());
+        }
+        #endregion
 
         #region Capture code
 
@@ -174,20 +190,17 @@ namespace SharedDriver
 
                 int[][] channelsPerDevice = SplitChannelsPerDevice(numChan);
 
-                if (channelsPerDevice.Length > numChan.Length)
-                    return CaptureError.BadParams;
-
-                if (channelsPerDevice[0].Length < 1)
+                if (channelsPerDevice.Length > numChan.Length || channelsPerDevice[0].Length < 1)
                     return CaptureError.BadParams;
 
                 double samplePeriod = 1000000000.0 / Session.Frequency;
                 double delay = Session.TriggerType == TriggerType.Fast ? TriggerDelays.FastTriggerDelay : TriggerDelays.ComplexTriggerDelay;
                 int offset = (int)(Math.Round((delay / samplePeriod) + 0.3, 0));
 
-                tempCapture = new deviceCapture[connectedDevices.Length];
+                tempCapture = new DeviceCapture[connectedDevices.Length];
 
                 for (int bc = 0; bc < tempCapture.Length; bc++)
-                    tempCapture[bc] = new deviceCapture();
+                    tempCapture[bc] = new DeviceCapture();
 
                 currentCaptureHandler = CaptureCompletedHandler;
                 sourceSession = Session;
@@ -246,13 +259,10 @@ namespace SharedDriver
 
                 var errMaster = connectedDevices[0].StartCapture(masterSes);
 
-                if (errMaster != CaptureError.None)
-                {
-                    StopCapture();
-                    return errMaster;
-                }
+                if (errMaster == CaptureError.None) return CaptureError.None;
+                StopCapture();
+                return errMaster;
 
-                return CaptureError.None;
             }
             catch { return CaptureError.UnexpectedError; }
         }
@@ -384,7 +394,7 @@ namespace SharedDriver
         #endregion
 
         #region Network-related functions
-        public override unsafe bool SendNetworkConfig(string AccesPointName, string Password, string IPAddress, ushort Port)
+        public override unsafe bool SendNetworkConfig(string AccesPointName, string Password, string ipAddress, ushort Port)
         {
             return false;
         }
@@ -402,7 +412,7 @@ namespace SharedDriver
         }
         #endregion
 
-        class deviceCapture
+        private class DeviceCapture
         {
             public bool Completed { get; set; }
             public CaptureSession? Session { get; set; }
