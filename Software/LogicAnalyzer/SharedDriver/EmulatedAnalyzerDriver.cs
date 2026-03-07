@@ -4,114 +4,111 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 
-namespace SharedDriver
+namespace SharedDriver;
+
+public class EmulatedAnalyzerDriver : AnalyzerDriverBase
 {
+    public override string? DeviceVersion => version;
 
-    public class EmulatedAnalyzerDriver : AnalyzerDriverBase
+    public override int MaxFrequency => 200000000;
+
+    public override int ChannelCount => channelCount;
+
+    public override int BufferSize => 1024 * 1024;
+
+    public override int BlastFrequency => throw new NotImplementedException();
+
+    public override AnalyzerDriverType DriverType => AnalyzerDriverType.Emulated;
+
+    public override bool IsNetwork => false;
+
+    public override bool IsCapturing => false;
+
+    public override List<List<uint>> Voltages { get; set; } = [];
+
+    public override List<bool> IsSetVoltSupported {
+        get {
+            List<bool> tmp = [];
+            for (var i = 0; i < deviceCount; i++) tmp.Add(false);
+            return tmp;
+        }
+        set => throw new NotSupportedException("Set via constructor or specific methods only");
+    }
+
+    public override event EventHandler<CaptureEventArgs>? CaptureCompleted;
+
+    private int    deviceCount;
+    private int    channelCount;
+    private string version;
+
+    public EmulatedAnalyzerDriver(int DeviceCount)
     {
-        public override string? DeviceVersion { get { return version; } }
+        deviceCount  = DeviceCount;
+        channelCount = deviceCount * 24;
+        version      = $"EMULATED_ANALIZER_{DeviceCount}_DEVICES";
+    }
 
-        public override int MaxFrequency { get { return 200000000; } }
+    public override CaptureError StartCapture(CaptureSession            Session,
+                                              Action<CaptureEventArgs>? CaptureCompletedHandler = null)
+    {
+        return CaptureError.HardwareError;
+    }
 
-        public override int ChannelCount { get { return channelCount; } }
+    public override bool StopCapture()
+    {
+        return false;
+    }
 
-        public override int BufferSize { get { return 1024 * 1024; } }
+    public override bool EnterBootloader()
+    {
+        return false;
+    }
 
-        public override int BlastFrequency
-        {
-            get
-            {
-                throw new NotImplementedException();
-            }
+    public override CaptureError SetVoltages(List<List<uint>> voltagesToSet)
+    {
+        return CaptureError.BadParams;
+    }
+
+    public override CaptureError SetVoltages()
+    {
+        return CaptureError.BadParams;
+    }
+
+    protected override CaptureMode GetCaptureMode(int[] Channels)
+    {
+        var split      = SplitChannelsPerDevice(Channels);
+        var maxChannel = split.Select(c => c.DefaultIfEmpty(0).Max()).DefaultIfEmpty(0).Max();
+        return maxChannel < 8 ? CaptureMode.Channels_8 :
+               maxChannel < 16 ? CaptureMode.Channels_16 : CaptureMode.Channels_24;
+    }
+
+    private int[][] SplitChannelsPerDevice(int[] Channels)
+    {
+        var channelsPerDevice = new List<int[]>();
+
+        for (var buc = 0; buc < deviceCount; buc++) {
+            var firstChan = buc * 24;
+            var lastChan  = (buc + 1) * 24;
+
+            var devChan = Channels.Where(c => c >= firstChan && c < lastChan).Select(c => c - firstChan).ToArray();
+            channelsPerDevice.Add(devChan);
         }
 
-        public override AnalyzerDriverType DriverType { get { return AnalyzerDriverType.Emulated; } }
+        return channelsPerDevice.ToArray();
+    }
 
-        public override bool IsNetwork { get { return false; } }
+    public override CaptureLimits GetLimits(int[] Channels)
+    {
+        var split  = SplitChannelsPerDevice(Channels);
+        var limits = Enumerable.Range(0, deviceCount).Select(i => base.GetLimits(split[i])).ToArray();
 
-        public override bool IsCapturing { get { return false; } }
+        var minimalLimits = new CaptureLimits {
+                                                  MinPreSamples  = limits.Max(l => l.MinPreSamples),
+                                                  MaxPreSamples  = limits.Min(l => l.MaxPreSamples),
+                                                  MinPostSamples = limits.Max(l => l.MinPostSamples),
+                                                  MaxPostSamples = limits.Min(l => l.MaxPostSamples)
+                                              };
 
-        public override uint[] Voltages { get; set; }
-
-        public override event EventHandler<CaptureEventArgs>? CaptureCompleted;
-
-        int deviceCount;
-        int channelCount;
-        string version;
-
-        public EmulatedAnalyzerDriver(int DeviceCount)
-        {
-            deviceCount = DeviceCount;
-            channelCount = deviceCount * 24;
-            version = $"EMULATED_ANALIZER_{DeviceCount}_DEVICES";
-        }
-
-        public override CaptureError StartCapture(CaptureSession Session, Action<CaptureEventArgs>? CaptureCompletedHandler = null)
-        {
-            return CaptureError.HardwareError;
-        }
-
-        public override bool StopCapture()
-        {
-            return false;
-        }
-
-        public override bool EnterBootloader()
-        {
-            return false;
-        }
-
-        public override CaptureError SetVoltages(List<uint> voltages)
-        {
-            if (voltages.Count != 4)
-            {
-                return CaptureError.BadParams;
-            }
-            Voltages = voltages.ToArray();
-            return CaptureError.None;
-        }
-
-        public override CaptureError SetVoltages()
-        {
-            return CaptureError.None;
-        }
-
-        public override CaptureMode GetCaptureMode(int[] Channels)
-        {
-            var split = SplitChannelsPerDevice(Channels);
-            var maxChannel = split.Select(c => c.DefaultIfEmpty(0).Max()).DefaultIfEmpty(0).Max();
-            return maxChannel < 8 ? CaptureMode.Channels_8 : (maxChannel < 16 ? CaptureMode.Channels_16 : CaptureMode.Channels_24);
-        }
-        private int[][] SplitChannelsPerDevice(int[] Channels)
-        {
-            List<int[]> channelsPerDevice = new List<int[]>();
-
-            for (int buc = 0; buc < deviceCount; buc++)
-            {
-                int firstChan = buc * 24;
-                int lastChan = (buc + 1) * 24;
-
-                int[] devChan = Channels.Where(c => c >= firstChan && c < lastChan).Select(c => c - firstChan).ToArray();
-                channelsPerDevice.Add(devChan);
-            }
-
-            return channelsPerDevice.ToArray();
-        }
-        public override CaptureLimits GetLimits(int[] Channels)
-        {
-            var split = SplitChannelsPerDevice(Channels);
-            var limits = Enumerable.Range(0, deviceCount).Select(i => base.GetLimits(split[i])).ToArray();
-
-            var minimalLimits = new CaptureLimits
-            {
-                MinPreSamples = limits.Max(l => l.MinPreSamples),
-                MaxPreSamples = limits.Min(l => l.MaxPreSamples),
-                MinPostSamples = limits.Max(l => l.MinPostSamples),
-                MaxPostSamples = limits.Min(l => l.MaxPostSamples)
-            };
-
-            return minimalLimits;
-        }
-
+        return minimalLimits;
     }
 }

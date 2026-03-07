@@ -40,7 +40,8 @@
 static bool led_pin_control_disabled = false;
 
 
-static uint32_t dac_tmp[4] =  {UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX};
+//static uint32_t dac_tmp[4] =  {UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX};
+static uint32_t dac_tmp[4] =  {5000U, 5000U, 5000U, 5000U};
 
 
 /* */
@@ -93,14 +94,14 @@ void dac_control_input_mode()
 void dac_control_set_dac_out(const dac_t* dac)
 {
     assert(dac != NULL);
-    dac_control_dac_mode();
+    //dac_control_dac_mode();
 
     dac_tmp[0] = dac->volts[0];
     dac_tmp[1] = dac->volts[1];
     dac_tmp[2] = dac->volts[2];
     dac_tmp[3] = dac->volts[3];
 
-    dac_control_input_mode();
+    //dac_control_input_mode();
 }
 
 /* */
@@ -112,9 +113,9 @@ void dac_control_read_dac_out(dac_t* dac)
     dac->volts[2] = dac_tmp[2];
     dac->volts[3] = dac_tmp[3];
 
-    dac_control_dac_mode();
+    //dac_control_dac_mode();
 
-    dac_control_input_mode();
+    //dac_control_input_mode();
 }
 
 /* */

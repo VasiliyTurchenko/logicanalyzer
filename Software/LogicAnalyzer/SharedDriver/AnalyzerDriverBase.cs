@@ -11,17 +11,18 @@ public abstract class AnalyzerDriverBase : IDisposable
 {
     #region Public Properties
 
-    public abstract string?            DeviceVersion  { get; }
-    public abstract int                BlastFrequency { get; }
-    public abstract int                MaxFrequency   { get; }
-    public virtual  int                MinFrequency   => MaxFrequency * 2 / 65535;
-    public abstract int                ChannelCount   { get; }
-    public abstract int                BufferSize     { get; }
-    public abstract AnalyzerDriverType DriverType     { get; }
-    public abstract bool               IsNetwork      { get; }
-    public abstract bool               IsCapturing    { get; }
-    public          object?            Tag            { get; set; }
-    public abstract uint[]             Voltages       { get; set; } // updated from the hardware response
+    public abstract string?            DeviceVersion      { get; }
+    public abstract int                BlastFrequency     { get; }
+    public abstract int                MaxFrequency       { get; }
+    public virtual  int                MinFrequency       => MaxFrequency * 2 / 65535;
+    public abstract int                ChannelCount       { get; }
+    public abstract int                BufferSize         { get; }
+    public abstract AnalyzerDriverType DriverType         { get; }
+    public abstract bool               IsNetwork          { get; }
+    public abstract bool               IsCapturing        { get; }
+    public          object?            Tag                { get; set; }
+    public abstract List<List<uint>>   Voltages           { get; set; }
+    public abstract List<bool>         IsSetVoltSupported { get; set; }
 
     #endregion
 
@@ -43,14 +44,14 @@ public abstract class AnalyzerDriverBase : IDisposable
 
     #region Voltage setting
 
-    public abstract CaptureError SetVoltages(List<uint> voltages);
+    public abstract CaptureError SetVoltages(List<List<uint>> voltagesToSet);
     public abstract CaptureError SetVoltages();
 
     #endregion
 
     #region Device info
 
-    public virtual CaptureMode GetCaptureMode(int[] Channels)
+    protected virtual CaptureMode GetCaptureMode(int[] Channels)
     {
         var maxChannel = Channels.DefaultIfEmpty(0).Max();
         return maxChannel < 8 ? CaptureMode.Channels_8 :
@@ -82,13 +83,14 @@ public abstract class AnalyzerDriverBase : IDisposable
                                      ];
 
         return new AnalyzerDeviceInfo {
-                                          Name           = DeviceVersion ?? "Unknown",
-                                          MaxFrequency   = MaxFrequency,
-                                          BlastFrequency = BlastFrequency,
-                                          Channels       = ChannelCount,
-                                          BufferSize     = BufferSize,
-                                          ModeLimits     = limits.ToArray(),
-                                          Voltages       = Voltages
+                                          Name             = DeviceVersion ?? "Unknown",
+                                          MaxFrequency     = MaxFrequency,
+                                          BlastFrequency   = BlastFrequency,
+                                          Channels         = ChannelCount,
+                                          BufferSize       = BufferSize,
+                                          ModeLimits       = limits.ToArray(),
+                                          Voltages         = Voltages,
+                                          SetVoltSupported = IsSetVoltSupported
                                       };
     }
 
@@ -120,9 +122,9 @@ public abstract class AnalyzerDriverBase : IDisposable
 
     protected class OutputPacket
     {
-        private List<byte> dataBuffer = new();
+        private readonly List<byte> dataBuffer = [];
 
-        public void AddU32Array(uint[] arr)
+        public void AddU32Array(uint[]? arr)
         {
             if (arr == null || arr.Length == 0) return;
 
@@ -173,17 +175,18 @@ public abstract class AnalyzerDriverBase : IDisposable
 
         public byte[] Serialize()
         {
-            var finalData = new List<byte>();
-            finalData.Add(0x55);
-            finalData.Add(0xAA);
+            var finalData = new List<byte> {
+                                               0x55,
+                                               0xAA
+                                           };
 
-            for (var buc = 0; buc < dataBuffer.Count; buc++)
-                if (dataBuffer[buc] == 0xAA || dataBuffer[buc] == 0x55 || dataBuffer[buc] == 0xF0) {
+            foreach (var t in dataBuffer)
+                if (t is 0xAA or 0x55 or 0xF0) {
                     finalData.Add(0xF0);
-                    finalData.Add((byte)(dataBuffer[buc] ^ 0xF0));
+                    finalData.Add((byte)(t ^ 0xF0));
                 }
                 else {
-                    finalData.Add(dataBuffer[buc]);
+                    finalData.Add(t);
                 }
 
 
@@ -212,6 +215,8 @@ public abstract class AnalyzerDriverBase : IDisposable
         public byte   loopCount;
         public byte   measure;
         public byte   captureMode;
+
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 4)]
         public uint[] voltages;
     }
 
@@ -229,13 +234,14 @@ public abstract class AnalyzerDriverBase : IDisposable
 
 public class AnalyzerDeviceInfo
 {
-    public required string          Name           { get; set; }
-    public          int             MaxFrequency   { get; set; }
-    public          int             BlastFrequency { get; set; }
-    public          int             Channels       { get; set; }
-    public          int             BufferSize     { get; set; }
-    public required CaptureLimits[] ModeLimits     { get; set; }
-    public required uint[]          Voltages       { get; set; }
+    public required string           Name             { get; set; }
+    public          int              MaxFrequency     { get; set; }
+    public          int              BlastFrequency   { get; set; }
+    public          int              Channels         { get; set; }
+    public          int              BufferSize       { get; set; }
+    public required CaptureLimits[]  ModeLimits       { get; set; }
+    public required List<List<uint>> Voltages         { get; set; }
+    public required List<bool>       SetVoltSupported { get; set; }
 }
 
 public enum CaptureMode

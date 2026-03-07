@@ -104,7 +104,7 @@ WIFI_SETTINGS_REQUEST *wReq;
 #define MSG_BUF_SIZE (256U)
 static const size_t msg_buf_size = MSG_BUF_SIZE;
 //Buffer used to store received data
-static uint8_t messageBuffer[MSG_BUF_SIZE];
+static uint8_t  messageBuffer[MSG_BUF_SIZE]  __attribute__((aligned(4)));
 //Position in the buffer
 uint16_t bufferPos = 0;
 
@@ -289,15 +289,16 @@ void processData(uint8_t *data, uint length, bool fromWiFi)
 
                 case 1: { //Capture request
 
-                    req = (CAPTURE_REQUEST *)&messageBuffer[3]; //Get the request pointer
+                    CAPTURE_REQUEST req;
+                    memcpy(&req, &messageBuffer[3], sizeof(CAPTURE_REQUEST));
                     dac_control_input_mode();
                     dac_led_pin_disable_control(); // capture function sets pins up on its own
 
 #ifdef EXT_DAC
-                    bool volts_ok = setup_voltages(req);
+                    bool volts_ok = setup_voltages(&req);
 #endif
 
-                    bool started = start_capture(req, fromWiFi);
+                    bool started = start_capture(&req, fromWiFi);
 
                     if (started) {
                         //If started successfully inform to the host
@@ -393,8 +394,9 @@ void processData(uint8_t *data, uint length, bool fromWiFi)
                 }
 #ifdef EXT_DAC
                 case 0x5A: {
-                    uint32_t    (*v)[4] = (uint32_t(*)[4])&messageBuffer[3];
-                    setup_voltages_raw(*v);
+                    uint32_t    tmp[4];
+                    memcpy(tmp, &messageBuffer[3], 4 * sizeof(uint32_t));
+                    setup_voltages_raw(tmp);
                     sendResponse("VOLTSETUP_OK\n", fromWiFi);
                     break;
                 }

@@ -13,6 +13,7 @@ using Newtonsoft.Json;
 using SharedDriver;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -24,21 +25,21 @@ namespace LogicAnalyzer.Dialogs
 {
     public partial class CaptureDialog : Window
     {
-        ChannelSelector[] captureChannels;
-        RadioButton[] triggerChannels;
-        CaptureLimits limits;
-        AnalyzerDriverBase driver;
+        private ChannelSelector[]?  captureChannels;
+        private RadioButton[]?      triggerChannels;
+        private CaptureLimits?      limits;
+        private AnalyzerDriverBase? driver;
 
-        Color lowJitter = new Color(255, 27, 128, 5);
-        Color mediumJitter = new Color(255, 163, 81, 10);
-        Color highJitter = new Color(255, 184, 0, 0);
-        public CaptureSession SelectedSettings { get; private set; }
+        private readonly Color           lowJitter    = new Color(255, 27, 128, 5);
+        private readonly Color           mediumJitter = new Color(255, 163, 81, 10);
+        private readonly Color           highJitter   = new Color(255, 184, 0, 0);
+        public           CaptureSession? SelectedSettings { get; private set; }
 
-        string settingsFile;
+        private string? settingsFile;
 
         public bool DisableFast 
         {
-            get { return ckFastTrigger.IsEnabled; }
+            get => ckFastTrigger.IsEnabled;
             set
             {
                 ckFastTrigger.IsEnabled =! value;
@@ -102,11 +103,12 @@ namespace LogicAnalyzer.Dialogs
 
         private void ComputeJitter()
         {
-            double selFreq = (double)(nudFrequency.Value ?? 0);
+            var selFreq = (double)(nudFrequency.Value ?? 0);
 
             if(selFreq == 0)
                 return;
 
+            Debug.Assert(driver != null, nameof(driver) + " != null");
             double div = (int)(driver.MaxFrequency / (double)(nudFrequency.Value ?? 0));
             double intFreq = driver.MaxFrequency / div;
             double diff = intFreq - selFreq;
@@ -115,14 +117,12 @@ namespace LogicAnalyzer.Dialogs
 
             string text = $"Jitter: {pct:F3}%";
             lblJitter.Text = text;
-            
-            if(pct < 1)
-                brdJitter.Background = GraphicObjectsCache.GetBrush(lowJitter);
-            else if (pct < 10)
-                brdJitter.Background = GraphicObjectsCache.GetBrush(mediumJitter);
-            else
-                brdJitter.Background = GraphicObjectsCache.GetBrush(highJitter);
 
+            brdJitter.Background = pct switch {
+                                       < 1  => GraphicObjectsCache.GetBrush(lowJitter),
+                                       < 10 => GraphicObjectsCache.GetBrush(mediumJitter),
+                                       _    => GraphicObjectsCache.GetBrush(highJitter)
+                                   };
         }
 
         public void Initialize(AnalyzerDriverBase Driver)
@@ -439,9 +439,9 @@ namespace LogicAnalyzer.Dialogs
 
         private async void btnAccept_Click(object? sender, RoutedEventArgs e)
         {
-            List<AnalyzerChannel> channelsToCapture = new List<AnalyzerChannel>();
+            List<AnalyzerChannel> channelsToCapture = [];
 
-            for (int buc = 0; buc < captureChannels.Length; buc++)
+            for (var buc = 0; buc < captureChannels.Length; buc++)
             {
                 if (captureChannels[buc].Enabled == true)
                     channelsToCapture.Add(new AnalyzerChannel { ChannelName = captureChannels[buc].ChannelName, ChannelNumber = buc, ChannelColor = captureChannels[buc].ChannelColor });
@@ -453,10 +453,10 @@ namespace LogicAnalyzer.Dialogs
                 return;
             }
 
-            int max = driver.GetLimits(channelsToCapture.Select(c => c.ChannelNumber).ToArray()).MaxTotalSamples;
+            var max = driver.GetLimits(channelsToCapture.Select(c => c.ChannelNumber).ToArray()).MaxTotalSamples;
 
-            int loops = (int)(((ckBurst.IsChecked ?? false) && (rbTriggerTypeEdge.IsChecked ?? false)) ? (nudBurstCount.Value ?? 1) - 1 : 0);
-            bool measure = (ckBurst.IsChecked ?? false) && (ckMeasure.IsChecked ?? false);
+            var loops = (int)(((ckBurst.IsChecked ?? false) && (rbTriggerTypeEdge.IsChecked ?? false)) ? (nudBurstCount.Value ?? 1) - 1 : 0);
+            var measure = (ckBurst.IsChecked ?? false) && (ckMeasure.IsChecked ?? false);
 
             if (nudPreSamples.Value + (nudPostSamples.Value * (loops + 1)) > max)
             {
@@ -567,8 +567,10 @@ namespace LogicAnalyzer.Dialogs
             settings.MeasureBursts = measure;
             settings.TriggerInverted = ckNegativeTrigger.IsChecked == true;
             settings.CaptureChannels = channelsToCapture.ToArray();
+            settings.Voltages = driver.Voltages;
+
             
-            File.WriteAllText(settingsFile, JsonConvert.SerializeObject(settings));
+            await File.WriteAllTextAsync(settingsFile, JsonConvert.SerializeObject(settings));
             SelectedSettings = settings;
             this.Close(true);
         }

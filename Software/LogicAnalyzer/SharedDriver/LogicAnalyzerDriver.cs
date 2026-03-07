@@ -9,6 +9,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Channels;
+using SharedDriver.Helpers;
 
 namespace SharedDriver;
 
@@ -34,7 +35,24 @@ public class LogicAnalyzerDriver : AnalyzerDriverBase
     public override int     BlastFrequency => blastFrequency;
     public override int     BufferSize     => bufferSize;
 
-    public override uint[] Voltages { get; set; } = [0, 0, 0, 0]; // updated from the hardware response
+    private bool isSetVoltSupported = false;
+
+    public override List<bool> IsSetVoltSupported {
+        get => [isSetVoltSupported];
+        set => throw new NotSupportedException("Set via constructor or specific methods only");
+    }
+
+    private List<uint> voltages = [];
+
+    public override List<List<uint>> Voltages {
+        get => [voltages];
+        set {
+            if (value.Count != 1) throw new ArgumentException("Number of devices must be equal to 1.");
+            if (value[0].Count != 4) throw new ArgumentException("Number of input groups must be equal to 4.");
+            voltages = value[0];
+            Console.WriteLine(string.Join(", ", voltages));
+        }
+    }
 
     public override AnalyzerDriverType DriverType =>
         isNetwork ? AnalyzerDriverType.Network : AnalyzerDriverType.Serial;
@@ -61,17 +79,17 @@ public class LogicAnalyzerDriver : AnalyzerDriverBase
     private ushort  devPort;
 
     //Comms variables
-    private StreamReader? readResponse;
-    private BinaryReader? readData;
-    private Stream?       baseStream;
-    private SerialPort?   sp;
-    private TcpClient?    tcpClient;
+    private DebugStreamReader? readResponse;
+    private BinaryReader?      readData;
+    private Stream?            baseStream;
+    private SerialPort?        sp;
+    private TcpClient?         tcpClient;
 
     #endregion
 
     public LogicAnalyzerDriver(string ConnectionString)
     {
-        if (ConnectionString == null)
+        if (ConnectionString is null)
             throw new ArgumentNullException(ConnectionString);
 
         if (ConnectionString.Contains(':'))
@@ -135,7 +153,8 @@ public class LogicAnalyzerDriver : AnalyzerDriverBase
         sp.Open();
         baseStream = sp.BaseStream;
 
-        readResponse = new StreamReader(baseStream);
+        //TODO !!!
+        readResponse = new DebugStreamReader(baseStream);
         readData     = new BinaryReader(baseStream);
 
         var pack = new OutputPacket();
@@ -164,7 +183,8 @@ public class LogicAnalyzerDriver : AnalyzerDriverBase
         tcpClient.Connect(devAddr, devPort);
         baseStream = tcpClient.GetStream();
 
-        readResponse = new StreamReader(baseStream);
+        //TODO
+        readResponse = new DebugStreamReader(baseStream);
         readData     = new BinaryReader(baseStream);
         var pack = new OutputPacket();
         pack.AddByte(0);
@@ -235,25 +255,32 @@ public class LogicAnalyzerDriver : AnalyzerDriverBase
 
     #region Voltage settings
 
-    public override CaptureError SetVoltages(List<uint> voltages)
+    public override CaptureError SetVoltages(List<List<uint>> voltagesToSet)
     {
+        if (!IsSetVoltSupported[0] || voltagesToSet.Count != 1 || voltagesToSet[0].Count != 4) return CaptureError.BadParams;
+
         try {
             if (capturing || baseStream == null || readResponse == null) return CaptureError.Busy;
 
-            if (voltages.Count != 4) return CaptureError.BadParams;
+            voltages.Clear();
 
             var pack = new OutputPacket();
             pack.AddByte(0x5A);
-            pack.AddU32Array(voltages.ToArray());
+            pack.AddU32Array(voltagesToSet[0].ToArray());
 
-            baseStream.Write(pack.Serialize());
+            byte[] serialized = pack.Serialize();
+            ByteHelper.PrintDebug(serialized);
+
+            baseStream.Write(serialized);
             baseStream.Flush();
 
             baseStream.ReadTimeout = 10000;
             var result = readResponse.ReadLine();
             baseStream.ReadTimeout = Timeout.Infinite;
 
-            if (result == "VOLTSETUP_OK") Voltages = voltages.ToArray();
+            if (result == "VOLTSETUP_OK") {
+                Voltages = [voltagesToSet[0]];
+            }
 
             return result switch {
                        "VOLTSETUP_OK" => CaptureError.None,
@@ -267,17 +294,17 @@ public class LogicAnalyzerDriver : AnalyzerDriverBase
 
     public override CaptureError SetVoltages()
     {
-        return SetVoltages(Voltages.ToList());
+        if (IsSetVoltSupported[0]) return SetVoltages(Voltages);
+        return CaptureError.None;
     }
 
     private bool GetVoltages(string? voltString)
     {
-        Voltages = new uint[4];
-        if (string.IsNullOrEmpty(voltString)) {
+        voltages.Clear();
+        isSetVoltSupported = false;
+        if (string.IsNullOrEmpty(voltString))
             // the hardware does not support controlled voltages
-            Voltages = [0, 0, 0, 0];
             return true;
-        }
 
         var trimmed = voltString.Trim();
         if (!trimmed.StartsWith("VOLTAGES:")) return false;
@@ -292,7 +319,8 @@ public class LogicAnalyzerDriver : AnalyzerDriverBase
             else
                 return false;
 
-        Voltages = tmp.ToArray();
+        voltages           = tmp;
+        isSetVoltSupported = true;
         return true;
     }
 
@@ -324,7 +352,9 @@ public class LogicAnalyzerDriver : AnalyzerDriverBase
             pack.AddByte(1);
             pack.AddStruct(request);
 
-            baseStream.Write(pack.Serialize());
+            var serialized = pack.Serialize();
+            ByteHelper.PrintDebug(serialized, "start capture ->");
+            baseStream.Write(serialized);
             baseStream.Flush();
 
             baseStream.ReadTimeout = 10000;
@@ -453,7 +483,7 @@ public class LogicAnalyzerDriver : AnalyzerDriverBase
                     Debug.WriteLine(delays[buc - 2]);
                 }
 
-                for (var buc = 1; buc < timestamps.Length; buc++) {
+                for (var buc = 1; buc < timestamps.Length; buc++)
                     if (buc == 1) {
                         var burst = new BurstInfo {
                                                       BurstSampleStart = Session.PreTriggerSamples,
@@ -478,8 +508,7 @@ public class LogicAnalyzerDriver : AnalyzerDriverBase
 
                         bursts.Add(burst);
                     }
-                    //timestamps = delays;
-                }
+                //timestamps = delays;
             }
 
 
@@ -547,7 +576,8 @@ public class LogicAnalyzerDriver : AnalyzerDriverBase
                                                  postSamples     = (uint)session.PostTriggerSamples,
                                                  loopCount       = (byte)session.LoopCount,
                                                  measure         = session.MeasureBursts ? (byte)1 : (byte)0,
-                                                 captureMode     = (byte)mode
+                                                 captureMode     = (byte)mode,
+                                                 voltages        = session.Voltages[0].ToArray()
                                              };
 
             for (var buc = 0; buc < session.CaptureChannels.Length; buc++)
@@ -573,7 +603,8 @@ public class LogicAnalyzerDriver : AnalyzerDriverBase
                                                  frequency       = (uint)session.Frequency,
                                                  preSamples      = (uint)(session.PreTriggerSamples + offset),
                                                  postSamples     = (uint)(session.PostTriggerSamples - offset),
-                                                 captureMode     = (byte)mode
+                                                 captureMode     = (byte)mode,
+                                                 voltages        = new uint[4]
                                              };
 
             for (var buc = 0; buc < session.CaptureChannels.Length; buc++)
@@ -674,7 +705,7 @@ public class LogicAnalyzerDriver : AnalyzerDriverBase
                 baseStream = sp?.BaseStream;
             }
 
-            readResponse = new StreamReader(baseStream ?? throw new InvalidOperationException());
+            readResponse = new DebugStreamReader(baseStream ?? throw new InvalidOperationException());
             readData     = new BinaryReader(baseStream);
         }
         catch {

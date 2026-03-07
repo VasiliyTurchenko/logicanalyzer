@@ -7,5 +7,8 @@
         Background="#383838"
         Title="Set up input voltages"
         Classes="tool_window" Icon="/Assets/Ico40.ico"
-        Width="700" Height="300" CanResize="False" WindowStartupLocation="CenterOwner">
+        CanResize="False" WindowStartupLocation="CenterOwner">
 </Window>
+<!---         Width="800" -->
+<!---        Height="300" -->
+
