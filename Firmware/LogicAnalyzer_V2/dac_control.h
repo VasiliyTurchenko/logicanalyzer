@@ -35,9 +35,22 @@ extern "C" {
 #include <stddef.h>
 #include <limits.h>
 
+
+typedef enum {
+    DAC_CONTROL_MODE_NOT_INIT,
+    DAC_CONTROL_MODE_GPIO_IN = 1,   // logic analyzer mode
+    DAC_CONTROL_MODE_I2C = 2,       // i2c communication
+} DAC_CONTROL_MODE_t;
+
 typedef struct {
     uint32_t    volts[4];
 } dac_t;
+
+
+/**
+ * @brief dac_control_init_all
+ */
+void dac_control_init_all();
 
 /**
  * @brief dac_control_dac_mode switches to the DAC control mode
@@ -48,6 +61,7 @@ void dac_control_dac_mode();
  * @brief dac_control_input_mode switches to the input mode
  */
 void dac_control_input_mode();
+
 
 /**
  * @brief dac_control_set_dac_out sets voltages on the outputs
@@ -61,11 +75,6 @@ void dac_control_set_dac_out(const dac_t* dac);
  * @param dac ptr to dac struct
  */
 void dac_control_read_dac_out(dac_t* dac);
-
-/**
- * @brief dac_led_init
- */
-void dac_led_init(void);
 
 /**
  * @brief dac_led_on

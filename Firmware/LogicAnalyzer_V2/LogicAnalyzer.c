@@ -96,9 +96,12 @@ WIFI_SETTINGS_REQUEST *wReq;
 #endif
 
 #ifdef EXT_DAC
-#define INIT_LED() dac_led_init()
+#define INIT_LED() dac_control_init_all()
 #define LED_ON() dac_led_on()   // input mode
 #define LED_OFF() dac_led_off() // i2c mode
+#define ENABLE_LED_CONTROL() dac_led_pin_enable_control()
+#else
+#define ENABLE_LED_CONTROL()
 #endif
 
 #define MSG_BUF_SIZE (256U)
@@ -291,11 +294,10 @@ void processData(uint8_t *data, uint length, bool fromWiFi)
 
                     CAPTURE_REQUEST req;
                     memcpy(&req, &messageBuffer[3], sizeof(CAPTURE_REQUEST));
-                    dac_control_input_mode();
-                    dac_led_pin_disable_control(); // capture function sets pins up on its own
 
 #ifdef EXT_DAC
                     bool volts_ok = setup_voltages(&req);
+                    dac_led_pin_disable_control();
 #endif
 
                     bool started = start_capture(&req, fromWiFi);
@@ -307,8 +309,10 @@ void processData(uint8_t *data, uint length, bool fromWiFi)
                     } else {
                         //Else notify the error
                         sendResponse("CAPTURE_ERROR\n", fromWiFi);
-
+#ifdef EXT_DAC
                         dac_led_pin_enable_control();
+                        dac_control_input_mode();
+#endif
                     }
                     break;
                 }
@@ -626,8 +630,8 @@ int main()
     explicit_bzero(messageBuffer, msg_buf_size);
 
     //Configure led and dac control pin
-    INIT_LED();
-    LED_ON();
+    INIT_LED(); // also led goes ON
+    ENABLE_LED_CONTROL();
 
     while (1) {
         if (!capture_started_flag) {
