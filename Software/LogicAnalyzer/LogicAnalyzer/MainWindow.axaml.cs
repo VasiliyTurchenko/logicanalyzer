@@ -591,7 +591,7 @@ public partial class MainWindow : PersistableWindowBase
 
             if (!await dlg.ShowDialog<bool>(this)) return;
 
-            var stn      = dlg.SelectedSettings;
+            var stn = dlg.SelectedSettings;
             if (stn != null) {
                 var channels = stn.CaptureChannels.Select(c => c.ChannelNumber).ToArray();
                 var names    = stn.CaptureChannels.Select(c => c.ChannelName).ToArray();
@@ -971,41 +971,14 @@ public partial class MainWindow : PersistableWindowBase
     private async void mnuVoltSettings_Click(object? sender, RoutedEventArgs e)
     {
         try {
-            await Console.Error.WriteLineAsync("mnuVoltSettings_Click");
-
-#if(VOLT_DEBUG)
             if (driver == null)
                 return;
+
             var v = driver.Voltages;
-            var       b = driver.IsSetVoltSupported;
-            if (b.Any(bb => !bb)) {
-                return;
-            }
-#else
-// TODO delete me --------
-            List<List<uint>> v = [];
-            List<bool>       b = [];
+            var b = driver.IsSetVoltSupported;
 
-            if (driver == null) {
-                driver = new EmulatedAnalyzerDriver(4);
-                var supp = false;
-                for (uint i = 0; i < 4; i++) {
-                    var d = new List<uint>();
-                    for (uint j = 0; j < 3; j++) d.Add(3300 + 100 * j);
+            if (b.Any(bb => !bb)) return;   // no devices support voltage setup
 
-                    v.Add(d);
-                    b.Add(supp);
-                    supp = !supp;
-                }
-            }
-            else {
-                v = driver.Voltages;
-                b = driver.IsSetVoltSupported;
-            }
-
-#endif
-
-            // setup dialog before display
             var dlg = new VoltageSetupDialog(v, b);
 
             var dlgRes = await dlg.ShowDialog<bool>(this);
@@ -1013,8 +986,6 @@ public partial class MainWindow : PersistableWindowBase
             var action = dlg.dlgActionResult == 1 ? VoltSetAction.ActionWithCapture : VoltSetAction.ActionUpdNow;
 
             var dlgOut = dlg.dlgOut;
-
-            await Console.Error.WriteLineAsync($"VoltSetAction: {action}");
 
             try {
                 switch (action) {

@@ -604,7 +604,7 @@ public class LogicAnalyzerDriver : AnalyzerDriverBase
                                                  preSamples      = (uint)(session.PreTriggerSamples + offset),
                                                  postSamples     = (uint)(session.PostTriggerSamples - offset),
                                                  captureMode     = (byte)mode,
-                                                 voltages        = new uint[4]
+                                                 voltages        = session.Voltages[0].ToArray()
                                              };
 
             for (var buc = 0; buc < session.CaptureChannels.Length; buc++)
